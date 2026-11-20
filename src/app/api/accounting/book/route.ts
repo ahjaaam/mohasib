@@ -1,3 +1,6 @@
+import { createHash } from "node:crypto";
+import { reviewPurchaseEvidence } from "@/lib/finance/extraction";
+import { businessDate } from "@/lib/finance/period";
 import { isIsoDate } from "@/lib/chat-agent";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
@@ -16,8 +19,8 @@ import { requirePlanFeature } from "@/lib/api-plan";
 import { resolveAccountOwnerId } from "@/lib/account-owner";
 import { enforcePeriodLock } from "@/lib/period-check";
 import { computePurchaseAmounts } from "@/lib/purchase-booking";
-import { evaluateInvoiceControls, ocrTotalDifferenceCents } from "@/lib/invoice-controls";
-import { isValidAccountingAccountCode, type AccountingSettings } from "@/lib/accounting-settings";
+import { evaluateInvoiceControls } from "@/lib/invoice-controls";
+import { isOcrTolerance, isValidAccountingAccountCode, type AccountingSettings } from "@/lib/accounting-settings";
 import { isInvoiceBookableStatus } from "@/lib/invoice-accounting-lifecycle";
 import { normalizeDocumentType } from "@/lib/document-classification";
 
@@ -332,13 +335,13 @@ export async function POST(req: NextRequest) {
 
     // ── Purchase booking ──────────────────────────────────────────────────────
     if (type === "purchase") {
-      const { receiptId, confirmedOcr, roundingWarningApproved } = body as { receiptId: string; confirmedOcr?: Record<string, unknown>; roundingWarningApproved?: boolean };
+      const { receiptId, confirmedOcr, evidenceOverrideReason } = body as { receiptId: string; confirmedOcr?: Record<string, unknown>; evidenceOverrideReason?: unknown };
       if (!receiptId || !confirmedOcr || Array.isArray(confirmedOcr) || typeof confirmedOcr !== "object") {
         return NextResponse.json({ error: "Confirmation et données vérifiées requises" }, { status: 400 });
       }
       let receiptQuery = supabase
         .from("receipts")
-        .select("id, user_id, status, control_status, approval_status, document_area, ocr_data, created_at")
+        .select("id, user_id, status, control_status, approval_status, document_area, ocr_data, created_at, storage_path")
         .eq("id", receiptId)
         .eq("user_id", ownerId);
       receiptQuery = dossierId ? receiptQuery.eq("dossier_id", dossierId) : receiptQuery.is("dossier_id", null);
@@ -383,12 +386,21 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Anomalie bloquante", message: checks.filter(check => check.severity === "critical").map(check => check.message).join(" ") }, { status: 409 });
       }
 
-      if (ocrTotalDifferenceCents(confirmedOcr) || (
-        ocrTotalDifferenceCents(receipt.ocr_data) === 1 && roundingWarningApproved !== true
-      )) {
-        return NextResponse.json({ error: "Vérifiez l’écart d’arrondi et confirmez des montants équilibrés." }, { status: 409 });
+      const settings = accountingSettings as { ocrToleranceCentimes?: unknown } | null;
+      const configuredTolerance = settings?.ocrToleranceCentimes;
+      const tolerance = isOcrTolerance(configuredTolerance) ? configuredTolerance : 1;
+      const evidenceReview = reviewPurchaseEvidence(receipt.ocr_data ?? {}, confirmedOcr, businessDate(), tolerance, evidenceOverrideReason);
+      if (evidenceReview) return NextResponse.json(evidenceReview, { status: 409 });
+      delete confirmedOcr.evidence_sha256;
+      if (typeof evidenceOverrideReason === "string") confirmedOcr.evidence_override_reason = evidenceOverrideReason.trim();
+      else delete confirmedOcr.evidence_override_reason;
+      if (receipt.storage_path) {
+        const file = await supabase.storage.from("receipts").download(receipt.storage_path);
+        if (file.error || !file.data) {
+          return NextResponse.json({ error: "Le fichier original doit être accessible pour vérifier les doublons." }, { status: 409 });
+        }
+        confirmedOcr.evidence_sha256 = createHash("sha256").update(Buffer.from(await file.data.arrayBuffer())).digest("hex");
       }
-      if (roundingWarningApproved === true) confirmedOcr.rounding_warning_approved = true;
 
       const ocr = confirmedOcr;
       const { totalTtc, totalHt, tvaAmount, discountAmount, commercialDiscountAmount, settlementDiscountAmount } = computePurchaseAmounts(ocr);
@@ -535,6 +547,17 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({ error: "Type invalide" }, { status: 400 });
   } catch (err: any) {
+    const evidenceErrors: Record<string, string> = {
+      purchase_duplicate_file: "Ce fichier a déjà été approuvé pour cet espace.",
+      purchase_duplicate_reference_amount: "Un achat du même fournisseur a déjà ce numéro et ce montant.",
+      purchase_duplicate_reference: "Ce numéro de facture existe déjà pour ce fournisseur.",
+      purchase_approval_reason_required: "Un motif est obligatoire pour valider cette correction.",
+      purchase_approval_hash_required: "Le fichier original doit être vérifié.",
+      approved_purchase_requires_credit_note: "Un avoir est nécessaire pour corriger cet achat validé.",
+      purchase_approval_evidence_invalid: "La date ou les montants doivent être corrigés.",
+    };
+    const evidenceError = Object.keys(evidenceErrors).find(code => String(err?.message ?? "").includes(code));
+    if (evidenceError) return NextResponse.json({ error: evidenceErrors[evidenceError] }, { status: 409 });
     console.error("[accounting/book]", err);
     return NextResponse.json({ error: err.message ?? "Erreur interne" }, { status: 500 });
   }

@@ -15,12 +15,13 @@ export type AccountingSettings = {
   bankAccount: string;
   roundingDebitAccount?: string;
   roundingCreditAccount?: string;
+  ocrToleranceCentimes?: number;
   revenueCategoryAccounts: Record<string, string>;
   expenseCategoryAccounts: Record<string, string>;
 };
 
 export type BaseAccountingSettingKey = Exclude<keyof AccountingSettings,
-  "revenueCategoryAccounts" | "expenseCategoryAccounts" | "roundingDebitAccount" | "roundingCreditAccount">;
+  "revenueCategoryAccounts" | "expenseCategoryAccounts" | "roundingDebitAccount" | "roundingCreditAccount" | "ocrToleranceCentimes">;
 
 export const ROUNDING_ACCOUNT_CLASSES = [1, 2, 3, 4, 5, 6, 7];
 
@@ -55,6 +56,10 @@ export const ACCOUNTING_SETTING_CLASSES: Record<BaseAccountingSettingKey, number
   purchaseSettlementDiscountAccount: [7],
   bankAccount: [5],
 };
+
+export function isOcrTolerance(value: unknown): value is number {
+  return typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 100;
+}
 
 export function isValidAccountingAccountCode(value: unknown, allowedClasses: number[]): value is string {
   return typeof value === "string"
@@ -104,6 +109,7 @@ export function normalizeAccountingSettings(value: unknown): AccountingSettings 
 
   return {
     ...baseSettings,
+    ...(isOcrTolerance(input.ocrToleranceCentimes) ? { ocrToleranceCentimes: input.ocrToleranceCentimes } : {}),
     ...(isValidAccountingAccountCode(input.roundingDebitAccount, ROUNDING_ACCOUNT_CLASSES)
       ? { roundingDebitAccount: input.roundingDebitAccount } : {}),
     ...(isValidAccountingAccountCode(input.roundingCreditAccount, ROUNDING_ACCOUNT_CLASSES)
