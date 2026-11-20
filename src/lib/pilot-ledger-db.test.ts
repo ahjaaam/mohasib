@@ -116,8 +116,11 @@ it("ties the golden billing and ledger metrics to one cutover-aware snapshot", a
   [uuid(11),uuid(12),uuid(13),uuid(14),uuid(15),uuid(16),owner]);
   await book(uuid(17), [[750, 0, "3421"], [0, 750, "7111"]], "2026-05-01");
   await book(uuid(18), [[100, 0, "7121"], [0, 100, "3421"]], "2026-05-01");
-  await db.query(`insert into ecritures_comptables(company_id,date_ecriture,journal,compte,debit,credit,source_type,is_validated)
-    values ($1,'2026-05-01','VT','7111',0,999,'invoice',false)`, [company]);
+  await db.query("insert into accounting_booking_batches(company_id,source_type,source_id) values($1,'invoice',$2)",
+    [company, uuid(19)]);
+  await db.query(`insert into ecritures_comptables(company_id,date_ecriture,journal,compte,debit,credit,source_type,source_id,is_validated)
+    values ($1,'2026-05-01','VT','7111',0,999,'invoice',$2,false),
+      ($1,'2026-05-01','VT','3421',999,0,'invoice',$2,false)`, [company, uuid(19)]);
   const result = await db.query<{ snapshot: Record<string, unknown> }>(
     "select pilot_financial_snapshot($1,null,'2026-05-01','2026-06-01','__summary__') as snapshot", [company],
   );
