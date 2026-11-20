@@ -19,6 +19,13 @@ begin
       where batch.company_id is not distinct from line.company_id
         and batch.dossier_id is not distinct from line.dossier_id
         and batch.source_id = line.source_id and batch.source_type = line.source_type
+    ) and not (
+      line.source_type in ('salary_accrual','salary_payment','salary_social_payment','salary_ir_payment')
+      and exists (
+        select 1 from public.bulletins_paie pay
+        where pay.id = line.source_id and pay.company_id is not distinct from line.company_id
+          and pay.dossier_id is not distinct from line.dossier_id
+      )
     ) then
       if tg_op = 'INSERT' then raise exception 'accounting_booking_batch_required'; end if;
       continue;
@@ -75,6 +82,10 @@ begin
     select currency into source_currency from public.transactions where id = p_source_id;
   elsif p_source_type = 'purchase' then
     select ocr_data->>'currency' into source_currency from public.receipts where id = p_source_id;
+  elsif p_source_type = 'supplier_credit_note' then
+    select r.ocr_data->>'currency' into source_currency
+    from public.avoirs_fournisseurs n join public.receipts r on r.id = coalesce(n.source_receipt_id,n.linked_receipt_id)
+    where n.id = p_source_id;
   end if;
   if upper(coalesce(source_currency,'MAD')) <> 'MAD' then raise exception 'accounting_currency_not_supported'; end if;
   if jsonb_typeof(p_entries) is distinct from 'array' or jsonb_array_length(p_entries) < 2 then

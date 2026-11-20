@@ -19,6 +19,9 @@ beforeAll(async () => {
     create table companies(id uuid primary key, user_id uuid, accounting_settings jsonb, tva_tax_point text not null default 'cash');
     create table dossiers(id uuid primary key, fiduciaire_user_id uuid, accounting_settings jsonb, tva_tax_point text not null default 'cash');
     create table dossier_ecritures(id uuid primary key);
+    create table bulletins_paie(id uuid primary key,company_id uuid,dossier_id uuid);
+    create table avoirs_fournisseurs(id uuid primary key,source_receipt_id uuid,linked_receipt_id uuid);
+    create table receipts(id uuid primary key,ocr_data jsonb);
     create type transaction_type as enum ('income','expense');
     create table transactions(
       id uuid primary key default gen_random_uuid(), user_id uuid, dossier_id uuid, type transaction_type,
@@ -161,4 +164,16 @@ it("keeps the original immutable and posts one audited reversal in an open later
     { compte: "3421", debit: "0.00", credit: "160.00" },
     { compte: "7111", debit: "160.00", credit: "0.00" },
   ]);
+});
+
+it("preserves existing payroll posting with exact batch balance", async () => {
+  const bulletin = uuid(40);
+  await db.query("insert into bulletins_paie values($1,$2,null)", [bulletin,company]);
+  const postPayroll = (source: string, credit: number) => db.query(
+    `insert into ecritures_comptables(company_id,date_ecriture,journal,compte,debit,credit,source_type,source_id,is_validated)
+     values ($1,'2026-06-08','OD','6171',100,0,'salary_accrual',$2,true),
+        ($1,'2026-06-08','OD','4432',0,$3,'salary_accrual',$2,true)`, [company,source,credit]);
+  await expect(postPayroll(uuid(41),100)).rejects.toThrow("accounting_booking_batch_required");
+  await expect(postPayroll(bulletin,99.99)).rejects.toThrow("accounting_booking_unbalanced");
+  await expect(postPayroll(bulletin,100)).resolves.toMatchObject({ affectedRows: 2 });
 });
