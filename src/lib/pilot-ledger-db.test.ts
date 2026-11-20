@@ -45,6 +45,7 @@ beforeAll(async () => {
   for (const migration of [
     "155_verified_bank_import", "156_exact_journal_balancing", "157_financial_period_guards", "158_pilot_financial_snapshots",
     "159_pilot_tax_policy_and_legacy_freeze",
+    "161_pilot_ledger_reversals",
   ]) await db.exec(await readFile(`supabase/migrations/${migration}.sql`, "utf8"));
   await db.query("insert into auth.users values ($1)", [owner]);
   await db.query("select set_config('fixture.actor',$1,false)", [owner]);
@@ -138,4 +139,26 @@ it("keeps the tax point pending and retains dated rate versions", async () => {
     .toEqual([{ tax_point: null, rounding_policy: "rate_bucket", accountant_confirmed_at: null }]);
   expect((await db.query("select valid_from::text,rate::int from company_vat_rates order by valid_from")).rows)
     .toEqual([{ valid_from: "2026-01-01", rate: 20 }, { valid_from: "2026-07-01", rate: 19 }]);
+});
+
+it("keeps the original immutable and posts one audited reversal in an open later period", async () => {
+  const original = uuid(30);
+  const request = uuid(31);
+  await book(original, [[160, 0, "3421"], [0, 160, "7111"]], "2026-03-15");
+  await db.query("insert into accounting_periods values ($1,$2,null,3,2026,true,false,null,null,null)", [uuid(32),company]);
+  const reverse = (id: string, date: string) => db.query(
+    "select reverse_pilot_booking($1,$2,null,'invoice',$3,$4,'Contrepassation') as id", [id,company,original,date]);
+  await expect(reverse(request,"2026-03-16")).rejects.toThrow("period_locked");
+  await expect(db.query("update ecritures_comptables set libelle='modifié' where source_id=$1", [original]))
+    .rejects.toThrow(/period_locked|posted_ledger_requires_reversal/);
+  await expect(db.query("update companies set pilot_go_live_date=null where id=$1", [company]))
+    .rejects.toThrow("pilot_go_live_cannot_change_after_posting");
+  expect((await reverse(request,"2026-06-02")).rows).toEqual([{ id: request }]);
+  expect((await reverse(request,"2026-06-02")).rows).toEqual([{ id: request }]);
+  await expect(reverse(uuid(33),"2026-06-02")).rejects.toThrow();
+  expect((await db.query(`select compte,debit::text,credit::text from ecritures_comptables
+    where source_id=$1 order by compte`, [request])).rows).toEqual([
+    { compte: "3421", debit: "0.00", credit: "160.00" },
+    { compte: "7111", debit: "160.00", credit: "0.00" },
+  ]);
 });
