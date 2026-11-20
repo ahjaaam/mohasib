@@ -24,5 +24,7 @@ export default async function ExportPage({ params }: { params: Promise<{ id: str
 
   if (!dossier) notFound();
 
-  return <ExportClient dossier={dossier} />;
+  const { data: company } = await supabase.from("companies").select("id").eq("user_id", ownerId).maybeSingle();
+  if (!company) notFound();
+  return <ExportClient dossier={dossier} companyId={company.id} />;
 }
