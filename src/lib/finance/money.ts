@@ -30,14 +30,27 @@ export function formatCentimes(value: bigint) {
 }
 
 export function centimesNumber(value: bigint) {
-  if (value > BigInt(Number.MAX_SAFE_INTEGER) || value < BigInt(Number.MIN_SAFE_INTEGER)) {
+  return minorUnitsNumber(value, 2);
+}
+
+export function minorUnitsNumber(value: bigint, digits: number) {
+  const amount = Number(value) / 10 ** digits;
+  if (!Number.isSafeInteger(Number(value)) || !Number.isFinite(amount) || toMinorUnits(amount, digits) !== value) {
     throw new RangeError("Total hors limites de l’interface.");
   }
-  return Number(value) / 100;
+  return amount;
 }
 
 export function nonNegative(value: bigint) {
   return value > BigInt(0) ? value : BigInt(0);
+}
+
+export function outstandingCentimes(total: bigint, payments: bigint, credits = BigInt(0)) {
+  return nonNegative(total - payments - credits);
+}
+
+export function sumCentimes<T>(rows: readonly T[], amount: (row: T) => Decimal) {
+  return rows.reduce((sum, row) => sum + toCentimes(amount(row)), BigInt(0));
 }
 
 export function allocateCentimes(available: bigint, caps: readonly bigint[]) {

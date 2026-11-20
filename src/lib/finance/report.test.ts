@@ -3,7 +3,7 @@ import company from "./fixtures/three-month-company.json";
 import expected from "./fixtures/three-month-expected.json";
 import { calculateFinanceReport, type FinanceEvidence } from "./report";
 import { journalBalanceRows, journalTotalsForExport } from "./journal";
-import { allocateCentimes, formatCentimes, toCentimes, vatByRateBucket } from "./money";
+import { allocateCentimes, centimesNumber, formatCentimes, toCentimes, vatByRateBucket } from "./money";
 import { addFinancialDays, businessDate, financialWeek, inFinancialPeriod, isFinancialDate } from "./period";
 
 const fixture = company as FinanceEvidence;
@@ -30,6 +30,12 @@ describe("independent three-month company oracle", () => {
       base: toCentimes(bucket.base), rateBasisPoints: BigInt(bucket.basisPoints),
     })));
     expect(results.map(row => formatCentimes(row.vat))).toEqual(["200.00", "30.00", "0.00"]);
+  });
+
+  it("identifies the original entry when all postings use the wrong revenue class", () => {
+    const ledger = fixture.ledger.map(line => line.id === "A.2" ? { ...line, account: "7131" } : line);
+    const mismatch = calculateFinanceReport({ ...fixture, ledger }).discrepancies.find(item => item.id === "A");
+    expect(mismatch).toMatchObject({ recorded: "0.00", delta: "-1400.00", lineIds: ["A.1","A.2","A.3"] });
   });
 
   it("keeps deleted-document ledger evidence visible and ignores out-of-period payments", () => {
@@ -60,6 +66,7 @@ it("rounds symmetric decimal half ties to the nearest centime over a range", () 
   }
   expect(toCentimes("1e-7")).toBe(BigInt(0));
   expect(() => toCentimes(Infinity)).toThrow();
+  expect(() => centimesNumber(BigInt(Number.MAX_SAFE_INTEGER))).toThrow();
 });
 
 it("uses Casablanca month ends and a Monday-first half-open week", () => {

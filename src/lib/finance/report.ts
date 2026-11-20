@@ -1,4 +1,4 @@
-import { formatCentimes, nonNegative, toCentimes, type Decimal } from "./money";
+import { formatCentimes, outstandingCentimes, sumCentimes, toCentimes, type Decimal } from "./money";
 import { addFinancialDays, inFinancialPeriod, isFinancialDate } from "./period";
 
 export const FINANCE_METRICS = {
@@ -85,6 +85,7 @@ export function calculateFinanceReport(evidence: FinanceEvidence) {
   }
   const expected = new Map<string, { type: "invoice" | "purchase" | "movement"; amount: bigint }>();
   const ledgerGroups = new Map<string, { amount: bigint; lineIds: string[] }>();
+  const ledgerIdsBySource = groupBy(evidence.ledger.filter(row => included(row.date)), row => row.sourceType + ":" + row.sourceId);
   const paymentByDocument = groupBy(evidence.payments.filter(payment => effective(payment.date)), payment => payment.kind + ":" + payment.documentId);
   const supplierCredits = groupBy(evidence.supplierCredits.filter(credit => effective(credit.date)), credit => credit.documentId);
   const invoices = evidence.invoices.filter(invoice => effective(invoice.date) && invoice.currency === "MAD");
@@ -107,8 +108,8 @@ export function calculateFinanceReport(evidence: FinanceEvidence) {
     if (credit) continue;
     const payments = paymentByDocument.get("client:" + doc.id) ?? [];
     const linkedCredits = (creditsByInvoice.get(doc.id) ?? []).filter(note => note.clientId === doc.clientId);
-    const open = nonNegative(toCentimes(doc.total) - payments.reduce((sum, row) => sum + toCentimes(row.amount), BigInt(0))
-      - linkedCredits.reduce((sum, row) => sum + toCentimes(row.total), BigInt(0)));
+    const open = outstandingCentimes(toCentimes(doc.total), sumCentimes(payments, row => row.amount),
+      sumCentimes(linkedCredits, row => row.total));
     if (open > BigInt(0)) {
       const trace = { ...item, evidenceIds: [...payments.map(row => row.id), ...linkedCredits.map(row => row.id)] };
       add("receivables", trace, open);
@@ -120,7 +121,7 @@ export function calculateFinanceReport(evidence: FinanceEvidence) {
     if (included(doc.date)) expected.set("purchase:" + doc.id, { type: "purchase", amount: toCentimes(doc.ht) });
     const payments = paymentByDocument.get("supplier:" + doc.id) ?? [];
     const credits = supplierCredits.get(doc.id) ?? [];
-    const open = nonNegative(toCentimes(doc.total) - [...payments, ...credits].reduce((sum, row) => sum + toCentimes(row.amount), BigInt(0)));
+    const open = outstandingCentimes(toCentimes(doc.total), sumCentimes(payments, row => row.amount), sumCentimes(credits, row => row.amount));
     if (open > BigInt(0)) {
       const trace = { id: doc.id, date: doc.date, source: "purchase", evidenceIds: [...payments, ...credits].map(row => row.id) } as const;
       add("payables", trace, open);
@@ -181,7 +182,7 @@ export function calculateFinanceReport(evidence: FinanceEvidence) {
   }
   for (const [key, doc] of expected) {
     const ledger = ledgerGroups.get(key);
-    compare(doc.type, key.split(":")[1], doc.amount, ledger?.amount ?? BigInt(0), ledger?.lineIds ?? []);
+    compare(doc.type, key.split(":")[1], doc.amount, ledger?.amount ?? BigInt(0), ledger?.lineIds ?? (ledgerIdsBySource.get(key) ?? []).map(row => row.id));
     ledgerGroups.delete(key);
   }
   for (const [key, group] of ledgerGroups) compare("ledger", key, BigInt(0), group.amount, group.lineIds);

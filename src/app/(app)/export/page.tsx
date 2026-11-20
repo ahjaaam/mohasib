@@ -1,5 +1,6 @@
 "use client";
 
+import { nextCalendarDay, type PilotFinancialReport } from "@/lib/pilot-financial-report";
 import { journalBalanceRows, summarizeJournal } from "@/lib/finance/journal";
 import { centimesNumber } from "@/lib/finance/money";
 
@@ -161,28 +162,27 @@ export default function ExportPage() {
       const { data: { user } } = await supabase.auth.getUser();
       if (!user) throw new Error("Non authentifié");
 
-      const [invRes, receiptRes, companyRes, entriesRes] = await Promise.all([
+      const companyRes = await supabase.from("companies").select("id").eq("user_id", ownerId).maybeSingle();
+      if (companyRes.error || !companyRes.data) throw new Error("Société indisponible.");
+      const [invRes, receiptRes, entriesRes] = await Promise.all([
         supabase.from("invoices").select("*, clients(id,name,ice,address), invoice_payments(montant,date_paiement,mode_paiement,reference,allocation_status)")
           .eq("user_id", ownerId).is("dossier_id", null).gte("issue_date", period.start).lte("issue_date", period.end)
           .order("issue_date", { ascending: true }),
         supabase.from("receipts")
           .select("id,file_name,status,created_at,ocr_data,invoice_payments(montant,date_paiement,mode_paiement,reference,allocation_status)")
           .eq("user_id", ownerId).is("dossier_id", null).eq("status", "matched"),
-        supabase.from("companies").select("id").eq("user_id", ownerId).maybeSingle(),
-        supabase.from("ecritures_comptables")
-          .select("id,numero_piece,date_ecriture,journal,compte,compte_label,debit,credit,libelle,source_type,source_id,is_validated")
-          .is("dossier_id", null)
-          .or("is_validated.eq.true,source_type.neq.manual")
-          .gte("date_ecriture", period.start).lte("date_ecriture", period.end)
-          .order("date_ecriture", { ascending: true }),
+        supabase.rpc("pilot_financial_snapshot", {
+          p_company: companyRes.data.id, p_dossier: null, p_from: period.start, p_until: nextCalendarDay(period.end),
+        }),
       ]);
 
       if (invRes.error) throw invRes.error;
       if (receiptRes.error) throw receiptRes.error;
-      if (companyRes.error) throw companyRes.error;
       if (entriesRes.error) throw entriesRes.error;
 
-      const accountingEntries = (entriesRes.data ?? []) as AccountingEntry[];
+      const snapshot = entriesRes.data as PilotFinancialReport | null;
+      if (!snapshot?.rows) throw new Error("Les écritures sont indisponibles ou la période est trop longue.");
+      const accountingEntries = snapshot.rows as AccountingEntry[];
       const bookedInvoiceIds = new Set(accountingEntries.filter((entry) => entry.journal === "VT").map((entry) => entry.source_id).filter(Boolean));
       const invoices: any[] = (invRes.data ?? []).filter((invoice: any) =>
         invoice.status !== "draft" && invoice.status !== "cancelled" && bookedInvoiceIds.has(invoice.id)
@@ -205,6 +205,8 @@ export default function ExportPage() {
       const { default: autoTable } = await import("jspdf-autotable");
       const { default: JSZip } = await import("jszip");
       const zip = new JSZip();
+      const auditLabel = `Arrêté au ${snapshot.asOf} · ${snapshot.rowCount} écriture(s)`;
+      zip.file("Informations_export.txt", `${auditLabel}\nPériode : ${periodLabel}\nSource : écritures comptabilisées`);
       const usedArchivePaths = new Set<string>();
       const archiveDownloadErrors: string[] = [];
 

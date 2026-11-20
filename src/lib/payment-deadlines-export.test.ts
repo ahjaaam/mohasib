@@ -50,3 +50,15 @@ describe("payment deadline export", () => {
     expect(rows).toHaveLength(1);
   });
 });
+
+it("writes exact settlement and outstanding amounts independently of row ordering", () => {
+  const rows = buildClientPaymentDeadlineRows([{
+    total: "0.70", issue_date: "2026-01-01", due_date: "2026-01-31",
+    invoice_payments: [
+      { montant: "0.20", date_paiement: "2026-01-20", allocation_status: "confirmed" },
+      { montant: "0.10", date_paiement: "2026-01-10", allocation_status: "confirmed" },
+      { montant: "0.30", date_paiement: "2026-01-20", allocation_status: "suggested" },
+    ],
+  }], { start: "2026-01-01", end: "2026-01-31" });
+  expect(rows.map(row => [row[8], row[13], row[14]])).toEqual([[0.1, 0.3, 0.4], [0.2, 0.3, 0.4]]);
+});

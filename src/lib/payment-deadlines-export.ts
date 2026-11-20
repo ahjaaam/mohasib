@@ -1,3 +1,5 @@
+import { centimesNumber, outstandingCentimes, sumCentimes, toCentimes } from "./finance/money";
+
 export interface DeadlinePayment {
   montant?: number | string | null;
   date_paiement?: string | null;
@@ -103,12 +105,12 @@ function rowsForInvoice(params: {
   number: string;
   invoiceDate: string;
   dueDate: string;
-  total: number;
-  totalPaid: number;
+  total: bigint;
+  totalPaid: bigint;
   status: string;
   payments: DeadlinePayment[];
 }) {
-  const balance = Math.max(params.total - params.totalPaid, 0);
+  const balance = outstandingCentimes(params.total, params.totalPaid);
   const payments = params.payments.length ? params.payments : [null];
   return payments.map((payment) => {
     const paymentDate = isoDay(payment?.date_paiement || payment?.date);
@@ -120,15 +122,15 @@ function rowsForInvoice(params: {
       params.number,
       params.invoiceDate,
       params.dueDate,
-      params.total,
+      centimesNumber(params.total),
       paymentDate,
-      payment ? Number(payment.montant ?? 0) : "",
+      payment ? centimesNumber(toCentimes(payment.montant ?? 0)) : "",
       payment?.mode_paiement ?? payment?.mode ?? "",
       payment?.reference ?? "",
       result.delay,
       result.respected,
-      params.totalPaid,
-      balance,
+      centimesNumber(params.totalPaid),
+      centimesNumber(balance),
       params.status,
     ];
   });
@@ -143,8 +145,8 @@ export function buildClientPaymentDeadlineRows(
     if (!isInPeriod(invoiceDate, period.start, period.end)) return [];
     const allocationPayments = confirmedPayments(invoice.invoice_payments);
     const payments = allocationPayments.length ? allocationPayments : confirmedPayments(invoice.paiements);
-    const total = Number(invoice.total ?? 0);
-    const totalPaid = Number(invoice.montant_recu ?? payments.reduce((sum, payment) => sum + Number(payment.montant ?? 0), 0));
+    const total = toCentimes(invoice.total ?? 0);
+    const totalPaid = invoice.montant_recu == null ? sumCentimes(payments, payment => payment.montant ?? 0) : toCentimes(invoice.montant_recu);
     return rowsForInvoice({
       type: "Client",
       thirdParty: invoice.clients?.name ?? "Client non renseigné",
@@ -169,8 +171,9 @@ export function buildSupplierPaymentDeadlineRows(
     const invoiceDate = isoDay(data.date) || isoDay(invoice.created_at);
     if (!isInPeriod(invoiceDate, period.start, period.end)) return [];
     const payments = confirmedPayments(invoice.invoice_payments);
-    const total = Math.abs(Number(data.amount ?? 0));
-    const totalPaid = Number(data.montant_paye ?? payments.reduce((sum, payment) => sum + Number(payment.montant ?? 0), 0));
+    const rawTotal = toCentimes(data.amount ?? 0);
+    const total = rawTotal < BigInt(0) ? -rawTotal : rawTotal;
+    const totalPaid = data.montant_paye == null ? sumCentimes(payments, payment => payment.montant ?? 0) : toCentimes(data.montant_paye);
     const supplierStatus = data.payment_status === "paid" || invoice.status === "paid"
       ? "paid"
       : data.payment_status === "partial" ? "partial" : invoice.status;
