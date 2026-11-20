@@ -18,6 +18,8 @@ it("caps cash allocation after credits, preserves the excess and makes retries r
       create type invoice_status as enum ('draft','sent','paid','overdue','partiellement_payee','cancelled');
       create table companies(id uuid primary key, user_id uuid, created_at timestamptz);
       create table accounting_periods(mois int, annee int, is_locked bool, is_unlocked bool, company_id uuid, dossier_id uuid);
+      create table audit_logs(user_id uuid, company_id uuid, dossier_id uuid, action text, entity_type text, entity_id uuid, new_values jsonb);
+      create function assert_financial_period_open(uuid,uuid,date) returns void language plpgsql as 'begin return; end';
       create table app_schema_version(singleton bool primary key, version int, applied_at timestamptz);
       create table invoices(
         id uuid primary key, user_id uuid not null, dossier_id uuid, client_id uuid, currency text,
@@ -43,7 +45,7 @@ it("caps cash allocation after credits, preserves the excess and makes retries r
       create function confirm_payment_allocations(uuid,jsonb,text)
         returns jsonb language sql as 'select null::jsonb';
     `);
-    for (const migration of ["152_credit_aware_customer_payments", "153_idempotent_payment_allocations"]) {
+    for (const migration of ["152_credit_aware_customer_payments", "153_idempotent_payment_allocations", "160_record_customer_refunds"]) {
       await db.exec(await readFile(`supabase/migrations/${migration}.sql`, "utf8"));
     }
     await db.exec(`
@@ -98,6 +100,18 @@ it("caps cash allocation after credits, preserves the excess and makes retries r
       .rejects.toThrow("payment_exceeds_net_balance");
     expect((await db.query("select count(*)::int as count, sum(montant)::int as amount from invoice_payments")).rows)
       .toEqual([{ count: 3, amount: 625 }]);
+
+    await collect(id(21), 75, otherInvoice);
+    const secondCredit = id(22);
+    await db.query(`insert into invoices(id,user_id,client_id,currency,issue_date,invoice_type,status,total,linked_invoice_id)
+      values ($1,$2,$3,'MAD','2026-01-07','avoir_client','sent',40,$4)`, [secondCredit, owner, client, otherInvoice]);
+    const refund = (request: string, amount: number) => db.query<{ result: Record<string, unknown> }>(
+      "select record_customer_refund($1,$2,$3,'2026-01-10','VIR-042') as result", [request, secondCredit, amount],
+    );
+    await expect(refund(id(23), 40.01)).rejects.toThrow("refund_exceeds_available_credit");
+    expect((await refund(id(24), 40)).rows[0].result).toMatchObject({ amount: 40, replayed: false });
+    expect((await refund(id(24), 40)).rows[0].result).toMatchObject({ amount: 40, replayed: true });
+    expect((await db.query("select count(*)::int as count from customer_refunds")).rows).toEqual([{ count: 1 }]);
   } finally {
     await db.close();
   }
