@@ -12,7 +12,7 @@ import {
   Circle, MessageCircle,
 } from "lucide-react";
 import SortableTh, { compareValues, nextSort, type SortDirection } from "@/components/SortableTh";
-import { recordInvoicePayment, recordSupplierPayment } from "@/lib/invoice-payment-client";
+import { paymentRequestIdFor, recordInvoicePayment, recordSupplierPayment } from "@/lib/invoice-payment-client";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
@@ -305,22 +305,21 @@ function PaidModal({
   const [montant, setMontant] = useState(intent === "partial" ? "" : solde.toFixed(2));
   const [notes, setNotes] = useState("");
   const [saving, setSaving] = useState(false);
-  const paymentRequestId = useRef<string | null>(null);
+  const paymentAttempt = useRef<{ payload: string; id: string } | null>(null);
 
   const montantNum = parseFloat(montant) || 0;
-  const isPartial = montantNum > 0 && montantNum < solde - 0.01;
+  const isPartial = montantNum > 0 && montantNum < solde;
   const soldeRestant = solde - montantNum;
-  const partialAmountInvalid = paymentIntent === "partial" && montantNum >= solde - 0.01;
+  const partialAmountInvalid = paymentIntent === "partial" && montantNum >= solde;
 
   function choosePaymentIntent(nextIntent: PaymentIntent) {
     setPaymentIntent(nextIntent);
     setMontant(nextIntent === "full" ? solde.toFixed(2) : "");
-    paymentRequestId.current = null;
   }
 
   async function submit() {
     if (!montantNum || montantNum <= 0) return;
-    if (montantNum > solde + 0.01) {
+    if (!isClient && montantNum > solde) {
       toast.error("Le montant dépasse le solde restant");
       return;
     }
@@ -329,10 +328,12 @@ function PaidModal({
       return;
     }
     setSaving(true);
-    paymentRequestId.current ??= crypto.randomUUID();
+    const requestId = paymentRequestIdFor(paymentAttempt, [item.id, montantNum, date, mode, reference, notes]);
+    let credit = 0;
     try {
       if (isClient) {
-        await recordInvoicePayment({
+        const result = await recordInvoicePayment({
+          requestId,
           invoiceId: item.id,
           amount: montantNum,
           paymentDate: date,
@@ -340,6 +341,7 @@ function PaidModal({
           reference: reference || null,
           notes: notes || null,
         });
+        credit = result.collection?.unallocatedCredit ?? 0;
       } else {
         await recordSupplierPayment({
           receiptId: item.id,
@@ -348,10 +350,11 @@ function PaidModal({
           paymentMethod: mode,
           reference: reference || null,
           notes: notes || null,
-          requestId: paymentRequestId.current,
+          requestId,
         });
       }
-      toast.success(isPartial ? "Paiement partiel enregistré" : "Paiement enregistré");
+      toast.success(credit > 0 ? `Paiement enregistré. Crédit client non affecté : ${fmt(credit)}`
+        : isPartial ? "Paiement partiel enregistré" : "Paiement enregistré");
       onSuccess();
       onClose();
     } catch (err: any) {

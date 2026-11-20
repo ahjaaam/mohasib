@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
@@ -9,7 +9,7 @@ import { translateError } from "@/lib/errors";
 import { AlertTriangle, Check, CheckCircle2, Download, Loader2, Mail, Pencil, Send, Upload, X, XCircle } from "lucide-react";
 import type { PartialPayment } from "@/types";
 import { finalizeDraftInvoice } from "@/lib/invoice-booking-client";
-import { recordInvoicePayment } from "@/lib/invoice-payment-client";
+import { recordInvoicePayment, paymentRequestIdFor } from "@/lib/invoice-payment-client";
 import { INVOICE_VAT_TREATMENT_OPTIONS, type InvoiceVatTreatment } from "@/lib/invoice-vat-treatment";
 
 type WaState = "idle" | "loading" | "success" | "error";
@@ -52,23 +52,25 @@ function PartialPaymentModal({ invoiceId, invoiceNumber, totalTtc, montantPaye, 
   const [note, setNote] = useState("");
   const [saving, setSaving] = useState(false);
 
+  const attempt = useRef<{ payload: string; id: string } | null>(null);
   const resteAPayer = Math.max(0, totalTtc - montantPaye);
 
   async function handleSave() {
     const montantSaisi = parseFloat(montant.replace(",", "."));
     if (isNaN(montantSaisi) || montantSaisi <= 0) { toast.error("Montant invalide"); return; }
-    if (montantSaisi > resteAPayer + 0.01) { toast.error("Le montant dépasse le reste à payer"); return; }
     setSaving(true);
 
     try {
-      await recordInvoicePayment({
+      const result = await recordInvoicePayment({
+        requestId: paymentRequestIdFor(attempt, [invoiceId, montantSaisi, date, mode, note]),
         invoiceId,
         amount: montantSaisi,
         paymentDate: date,
         paymentMethod: mode,
         notes: note || null,
       });
-      toast.success("Paiement enregistré");
+      const credit = result.collection?.unallocatedCredit ?? 0;
+      toast.success(credit > 0 ? `Paiement enregistré. Crédit client non affecté : ${fmt(credit)}` : "Paiement enregistré");
       onSaved();
       onClose();
     } catch (error) {
