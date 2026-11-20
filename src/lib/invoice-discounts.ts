@@ -1,3 +1,5 @@
+import { centimesNumber, divideRounded, toCentimes, vatByRateBucket } from "./finance/money";
+
 export const DISCOUNT_TYPES = [
   "none",
   "remise_commerciale",
@@ -23,20 +25,18 @@ export function isCommercialDiscount(type: DiscountType | null | undefined) {
   return Boolean(type && type !== "none" && type !== "escompte");
 }
 
-function money(value: number) {
-  return Math.round(value * 100) / 100;
-}
-
 export type InvoiceTaxRounding = "rate_bucket" | "line";
 
 type TaxLine = { ht: number; rate: number };
 
-export function calculateInvoiceTax(lines: TaxLine[], rounding: InvoiceTaxRounding = "rate_bucket", fraction = 1) {
-  const amounts = rounding === "line" ? lines : [...lines.reduce((rates, line) => {
-    rates.set(line.rate, (rates.get(line.rate) ?? 0) + line.ht);
-    return rates;
-  }, new Map<number, number>())].map(([rate, ht]) => ({ rate, ht }));
-  return amounts.reduce((cents, { ht, rate }) => cents + Math.round(ht * rate * fraction), 0) / 100;
+function totalInvoiceTax(lines: TaxLine[], rounding: InvoiceTaxRounding | undefined, numerator: bigint, denominator: bigint) {
+  const totals = vatByRateBucket(lines.map(({ ht, rate }) => ({ base: toCentimes(ht), rateBasisPoints: toCentimes(rate) })),
+    rounding, { numerator, denominator });
+  return totals.reduce((sum, item) => sum + item.vat, BigInt(0));
+}
+
+export function calculateInvoiceTax(lines: TaxLine[], rounding: InvoiceTaxRounding = "rate_bucket") {
+  return centimesNumber(totalInvoiceTax(lines, rounding, BigInt(1), BigInt(1)));
 }
 
 export function computeInvoiceDiscount(input: {
@@ -48,22 +48,26 @@ export function computeInvoiceDiscount(input: {
   taxLines?: TaxLine[];
   rounding?: InvoiceTaxRounding;
 }) {
-  const grossSubtotal = Math.max(0, Number(input.grossSubtotal) || 0);
-  const grossTax = Math.max(0, Number(input.grossTax) || 0);
-  const rawValue = Math.max(0, Number(input.value) || 0);
-  const discountAmount = input.type === "none"
-    ? 0
-    : Math.min(grossSubtotal, input.mode === "percent" ? grossSubtotal * Math.min(rawValue, 100) / 100 : rawValue);
-  const netSubtotal = money(money(grossSubtotal) - money(discountAmount));
-  const ratio = grossSubtotal > 0 ? netSubtotal / grossSubtotal : 0;
-  const taxAmount = input.taxLines ? calculateInvoiceTax(input.taxLines, input.rounding, ratio) : money(grossTax * ratio);
+  const grossSubtotal = toCentimes(Math.max(0, Number(input.grossSubtotal) || 0));
+  const grossTax = toCentimes(Math.max(0, Number(input.grossTax) || 0));
+  const rawValue = toCentimes(Math.max(0, Number(input.value) || 0));
+  const zero = BigInt(0);
+  const maximumPercent = BigInt(10_000);
+  const requested = input.type === "none" ? zero
+    : input.mode === "percent" ? divideRounded(grossSubtotal * (rawValue > maximumPercent ? maximumPercent : rawValue), maximumPercent)
+    : rawValue;
+  const discountAmount = requested > grossSubtotal ? grossSubtotal : requested;
+  const netSubtotal = grossSubtotal - discountAmount;
+  const taxAmount = grossSubtotal === zero ? zero : input.taxLines
+    ? totalInvoiceTax(input.taxLines, input.rounding, netSubtotal, grossSubtotal)
+    : divideRounded(grossTax * netSubtotal, grossSubtotal);
 
   return {
-    grossSubtotal: money(grossSubtotal),
-    discountAmount: money(discountAmount),
-    netSubtotal,
-    taxAmount,
-    total: money(netSubtotal + taxAmount),
+    grossSubtotal: centimesNumber(grossSubtotal),
+    discountAmount: centimesNumber(discountAmount),
+    netSubtotal: centimesNumber(netSubtotal),
+    taxAmount: centimesNumber(taxAmount),
+    total: centimesNumber(netSubtotal + taxAmount),
   };
 }
 

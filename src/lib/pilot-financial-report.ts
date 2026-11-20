@@ -1,4 +1,5 @@
-import { isIsoDate } from "./chat-agent";
+import { addFinancialDays, isFinancialDate } from "./finance/period";
+import { centimesNumber, toCentimes } from "./finance/money";
 
 export type PilotFinancialDay = {
   date: string;
@@ -32,32 +33,30 @@ export type PilotFinancialReport = {
 };
 
 export function nextCalendarDay(day: string) {
-  const date = new Date(`${day}T00:00:00Z`);
-  date.setUTCDate(date.getUTCDate() + 1);
-  return date.toISOString().slice(0, 10);
+  return addFinancialDays(day, 1);
 }
 
 export function ledgerMonthWindow(requested: string | undefined, businessDay: string) {
   const candidate = `${requested}-01`;
-  const from = isIsoDate(candidate) ? candidate : `${businessDay.slice(0, 7)}-01`;
+  const from = isFinancialDate(candidate) ? candidate : `${businessDay.slice(0, 7)}-01`;
   const date = new Date(`${from}T00:00:00Z`);
   date.setUTCMonth(date.getUTCMonth() + 1);
   return { period: from.slice(0, 7), from, until: date.toISOString().slice(0, 10) };
 }
 
 export function pilotRevenueTotals(days: PilotFinancialDay[], start: string) {
-  let billed = 0;
-  let revenue = 0;
+  let billed = BigInt(0);
+  let revenue = BigInt(0);
   let documents = 0;
   let ledgerRows = 0;
   let foreignDocuments = 0;
   for (const day of days) {
     if (day.date < start) continue;
-    billed += Math.round(day.billed * 100);
-    revenue += Math.round(day.revenue * 100);
+    billed += toCentimes(day.billed);
+    revenue += toCentimes(day.revenue);
     documents += day.documents;
     ledgerRows += day.entries;
     foreignDocuments += day.foreignDocuments;
   }
-  return { billed: billed / 100, revenue: revenue / 100, drift: (billed - revenue) / 100, documents, ledgerRows, foreignDocuments };
+  return { billed: centimesNumber(billed), revenue: centimesNumber(revenue), drift: centimesNumber(billed - revenue), documents, ledgerRows, foreignDocuments };
 }

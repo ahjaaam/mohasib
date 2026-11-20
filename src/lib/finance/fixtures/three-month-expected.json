@@ -1,0 +1,35 @@
+{
+  "totals": {
+    "grossBilledHt": "2000.00",
+    "billedHt": "1700.00",
+    "billedVat": "280.00",
+    "creditVat": "40.00",
+    "netBilledVat": "240.00",
+    "ledgerRevenue": "1690.00",
+    "ledgerExpenses": "300.00",
+    "ledgerDebit": "3550.00",
+    "ledgerCredit": "3550.00",
+    "receivables": "1240.00",
+    "overdueReceivables": "790.00",
+    "customerCash": "700.00",
+    "customerCredits": "240.00",
+    "unappliedCustomerCredits": "15.00",
+    "customerRefunds": "20.00",
+    "payables": "230.00",
+    "overduePayables": "230.00",
+    "collectedVat": "240.00",
+    "deductibleVat": "60.00",
+    "cashIn": "650.00",
+    "cashOut": "100.00",
+    "cashBalance": "1530.00"
+  },
+  "discrepancies": [
+    { "source": "invoice", "id": "B", "expected": "500.00", "recorded": "490.00", "delta": "-10.00", "lineIds": ["B.2"] }
+  ],
+  "journalExport": { "debit": "3550.00", "credit": "3550.00", "balance": "0.00", "rowCount": 21 },
+  "janRateBuckets": [
+    { "base": "1000.00", "basisPoints": 2000, "vat": "200.00" },
+    { "base": "300.00", "basisPoints": 1000, "vat": "30.00" },
+    { "base": "100.00", "basisPoints": 0, "vat": "0.00" }
+  ]
+}

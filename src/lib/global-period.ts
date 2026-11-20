@@ -1,5 +1,4 @@
-import { formatDateInTimeZone } from "./dashboard-deadlines";
-import { isIsoDate } from "./chat-agent";
+import { businessDate, isFinancialDate } from "./finance/period";
 
 export type GlobalPeriodPreset = "this_month" | "previous_month" | "this_quarter" | "this_year" | "custom" | "all";
 
@@ -27,7 +26,7 @@ function monthRange(year: number, month: number): Pick<GlobalPeriod, "start" | "
 }
 
 export function periodForPreset(preset: Exclude<GlobalPeriodPreset, "custom">, now = new Date()): GlobalPeriod {
-  const [year, monthNumber] = formatDateInTimeZone(now, "Africa/Casablanca").split("-").map(Number);
+  const [year, monthNumber] = businessDate(now).split("-").map(Number);
   const month = monthNumber - 1;
 
   if (preset === "all") return { preset, start: "", end: "" };
@@ -56,8 +55,8 @@ export function isGlobalPeriod(value: unknown): value is GlobalPeriod {
     candidate.preset && presets.includes(candidate.preset)
       && typeof candidate.start === "string"
       && typeof candidate.end === "string"
-      && (candidate.preset === "all" || isIsoDate(candidate.start))
-      && (candidate.preset === "all" || (isIsoDate(candidate.end) && candidate.start <= candidate.end))
+      && (candidate.preset === "all" || isFinancialDate(candidate.start))
+      && (candidate.preset === "all" || (isFinancialDate(candidate.end) && candidate.start <= candidate.end))
   );
 }
 
