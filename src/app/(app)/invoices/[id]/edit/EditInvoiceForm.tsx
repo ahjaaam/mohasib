@@ -1,5 +1,7 @@
 "use client";
 
+import { usePilotTaxPolicy } from "@/hooks/usePilotTaxPolicy";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -84,9 +86,12 @@ export default function EditInvoiceForm({
   }
 
   const lineAmounts = lines.map((l) => ({ ht: l.qty * l.pu, tva: l.qty * l.pu * l.tva / 100 }));
+  const vatPolicy = usePilotTaxPolicy(invoice.user_id, form.date);
+  const vatRates = [...new Set([...(vatPolicy.rates.length ? [0, ...vatPolicy.rates] : TVA_RATES), ...lines.map(line => line.tva)])].sort((a, b) => a - b);
   const totalHT = lineAmounts.reduce((s, l) => s + l.ht, 0);
   const grossTVA = lineAmounts.reduce((s, l) => s + l.tva, 0);
-  const discountTotals = computeInvoiceDiscount({ grossSubtotal: totalHT, grossTax: grossTVA, type: discountType, mode: discountMode, value: discountValue });
+  const discountTotals = computeInvoiceDiscount({ grossSubtotal: totalHT, grossTax: grossTVA, type: discountType, mode: discountMode, value: discountValue,
+    taxLines: lines.map(line => ({ ht: line.qty * line.pu, rate: line.tva })), rounding: vatPolicy.rounding });
   const totalTVA = discountTotals.taxAmount;
   const totalTTC = discountTotals.total;
   const hasZeroRatedLine = lines.some((line) => Number(line.tva) === 0);
@@ -197,7 +202,7 @@ export default function EditInvoiceForm({
             <input type="number" min={0} step={0.01} className="input text-right" placeholder="0" value={line.pu || ""}
               onChange={(e) => updateLine(i, "pu", e.target.value)} />
             <select className="input" value={line.tva} onChange={(e) => updateLine(i, "tva", e.target.value)}>
-              {TVA_RATES.map((r) => <option key={r} value={r}>{r}%</option>)}
+              {vatRates.map((r) => <option key={r} value={r}>{r}%</option>)}
             </select>
             <button type="button" onClick={() => lines.length > 1 && setLines((p) => p.filter((_, j) => j !== i))}
               className="flex items-center justify-center w-7 h-7 rounded bg-[#FEE2E2] text-[#DC2626] hover:bg-[#FCA5A5] transition-colors disabled:opacity-40"

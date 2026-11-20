@@ -5,6 +5,7 @@ import { createClient } from "@/lib/supabase/client";
 import toast from "react-hot-toast";
 import { translateError } from "@/lib/errors";
 import { Upload } from "lucide-react";
+import PilotTaxPolicy from "./PilotTaxPolicy";
 import { isMissingDatabaseColumn } from "@/lib/schema-compatibility";
 import Switch from "@/components/Switch";
 
@@ -45,7 +46,6 @@ export default function EntrepriseTab({ userId, company }: Props) {
     tva_assujetti: company.tva_assujetti ?? true,
     tva_taux_defaut: company.tva_taux_defaut ?? 20,
     tva_regime: company.tva_regime ?? "Mensuel",
-    tva_tax_point: company.tva_tax_point ?? "cash",
     payroll_amo_regime: company.payroll_amo_regime ?? "standard",
     payroll_tfp_exempt: company.payroll_tfp_exempt ?? false,
     invoice_prefix: company.invoice_prefix ?? "F-",
@@ -106,7 +106,7 @@ export default function EntrepriseTab({ userId, company }: Props) {
     let result = await supabase.from("companies").update(payload).eq("user_id", userId).select("id").maybeSingle();
     const missingMigration104 = ["tva_tax_point", "payroll_amo_regime", "payroll_tfp_exempt"]
       .some((column) => isMissingDatabaseColumn(result.error, "companies", column));
-    if (missingMigration104 && form.tva_tax_point === "cash" && form.payroll_amo_regime === "standard" && !form.payroll_tfp_exempt) {
+    if (missingMigration104 && form.payroll_amo_regime === "standard" && !form.payroll_tfp_exempt) {
       const legacyPayload = Object.fromEntries(Object.entries(payload).filter(([key]) =>
         !["tva_tax_point", "payroll_amo_regime", "payroll_tfp_exempt"].includes(key)));
       result = await supabase.from("companies").update(legacyPayload).eq("user_id", userId).select("id").maybeSingle();
@@ -264,18 +264,12 @@ export default function EntrepriseTab({ userId, company }: Props) {
                   {TVA_REGIME.map(r => <option key={r} value={r}>{r}</option>)}
                 </select>
               </div>
-              <div className="flex flex-col gap-1.5 sm:col-span-2">
-                <label className="text-[11px] font-medium text-[#6B7280]">Fait générateur de la TVA</label>
-                <select className="input" value={form.tva_tax_point} onChange={e => set("tva_tax_point", e.target.value)}>
-                  <option value="cash">Encaissement (régime légal par défaut)</option>
-                  <option value="debit">Débit — option formellement exercée</option>
-                </select>
-                <span className="text-[10.5px] text-[#9CA3AF]">Ne choisissez « Débit » que si l&apos;option a été exercée auprès de l&apos;administration fiscale.</span>
-              </div>
             </div>
           )}
         </div>
       </div>
+
+      {company.id && <PilotTaxPolicy companyId={company.id} />}
 
       <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-5">
         <h3 className="text-[13px] font-semibold text-[#1A1A2E] mb-4">Paramètres sociaux employeur</h3>
