@@ -91,6 +91,16 @@ it("blocks unmatched accounting proof and duplicate SHA-256, and records a named
   await expect(approve(receipt, clean)).rejects.toThrow("purchase_approval_reason_required");
   await expect(approve(receipt, { ...clean, amount_ttc: 120.01, evidence_override_reason: "Vérifié sur pièce" }))
     .rejects.toThrow("purchase_approval_totals_invalid");
+  await expect(approve(receipt, { ...clean, evidence_override_reason: "Vérifié sur pièce" }))
+    .rejects.toThrow("purchase_approval_hash_required");
+  const attest = (target: string, path: string) =>
+    db.query("select attest_purchase_file($1,$2,$3)", [target,path,clean.evidence_sha256]);
+  await expect(attest(receipt, "first")).rejects.toThrow("purchase_approval_hash_forbidden");
+  await db.exec("select set_config('test.role','service_role',false)");
+  await expect(attest(receipt, "second")).rejects.toThrow("purchase_approval_file_changed");
+  await attest(receipt, "first");
+  await attest(duplicate, "second");
+  await db.exec("select set_config('test.role','authenticated',false)");
   const accepted = await approve(receipt, { ...clean, evidence_override_reason: "Vérifié sur pièce" });
   expect(accepted.rows[0]).toMatchObject({ ocr_data: {
     evidence_override_actor: owner, evidence_override_reason: "Vérifié sur pièce", evidence_override_at: expect.any(String),

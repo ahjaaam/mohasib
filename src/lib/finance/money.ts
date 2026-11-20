@@ -57,7 +57,7 @@ export function vatByRateBucket(
   portion = { numerator: BigInt(1), denominator: BigInt(1) },
 ) {
   const buckets = new Map<bigint, bigint>();
-  const groups = [];
+  const groups: { base: bigint; rateBasisPoints: bigint }[] = [];
   for (const { base, rateBasisPoints } of lines) {
     if (rateBasisPoints < BigInt(0) || rateBasisPoints > BigInt(10_000)) throw new RangeError("Taux de TVA invalide.");
     if (policy === "line") groups.push({ rateBasisPoints, base });
@@ -69,7 +69,6 @@ export function vatByRateBucket(
     vat: divideRounded(base * rateBasisPoints * portion.numerator, BigInt(10_000) * portion.denominator),
   }));
 }
-
 
 export function currencyMinorDigits(currency: string) {
   const digits = new Intl.NumberFormat("en", { style: "currency", currency }).resolvedOptions().maximumFractionDigits;

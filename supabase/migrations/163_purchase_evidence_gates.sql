@@ -2,10 +2,38 @@
 -- drop trigger if exists numbers_trust_purchase_gate on public.receipts;
 -- drop function if exists public.guard_numbers_trust_purchase();
 -- drop index if exists public.receipts_purchase_evidence_sha256;
+-- drop function if exists public.attest_purchase_file(uuid,text,text);
+-- Keep public.purchase_file_attestations as supporting audit evidence.
 -- No backfill. Run scripts/numbers-trust-preflight.sql first. Historical approvals retain their evidence.
 create index if not exists receipts_purchase_evidence_sha256
 on public.receipts (user_id,dossier_id,((ocr_data->>'evidence_sha256')))
 where status='matched' and ocr_data->>'evidence_sha256' is not null;
+
+create table if not exists public.purchase_file_attestations (
+  receipt_id uuid primary key references public.receipts(id) on delete cascade,
+  storage_path text not null,
+  sha256 text not null check(sha256 ~ '^[a-f0-9]{64}$'),
+  checked_at timestamptz not null default now()
+);
+alter table public.purchase_file_attestations enable row level security;
+revoke all on public.purchase_file_attestations from public, anon, authenticated;
+
+create or replace function public.attest_purchase_file(p_receipt uuid,p_path text,p_sha256 text)
+returns void language plpgsql security definer set search_path=public as $$
+begin
+  if auth.role() is distinct from 'service_role' or p_sha256 is null or p_sha256 !~ '^[a-f0-9]{64}$' then
+    raise exception 'purchase_approval_hash_forbidden';
+  end if;
+  perform 1 from public.receipts r
+    where r.id=p_receipt and r.storage_path=p_path and r.status::text='pending' for update;
+  if not found then raise exception 'purchase_approval_file_changed'; end if;
+  insert into public.purchase_file_attestations(receipt_id,storage_path,sha256)
+  values(p_receipt,p_path,p_sha256) on conflict(receipt_id) do update
+    set storage_path=excluded.storage_path,sha256=excluded.sha256,checked_at=statement_timestamp();
+end;
+$$;
+revoke all on function public.attest_purchase_file(uuid,text,text) from public,anon,authenticated;
+grant execute on function public.attest_purchase_file(uuid,text,text) to service_role;
 
 create or replace function public.guard_numbers_trust_purchase()
 returns trigger language plpgsql security definer set search_path=public as $$
@@ -75,7 +103,8 @@ begin
   exception when invalid_text_representation or invalid_datetime_format or datetime_field_overflow then
     raw_difference := null;
   end;
-  if raw_difference is distinct from 0 or original_date is null or original_date < date '2000-01-01' or original_date > today then
+  if raw_difference is distinct from 0 or original_date is null
+    or old.ocr_data->>'date' is distinct from to_char(original_date,'YYYY-MM-DD') or original_date < date '2000-01-01' or original_date > today then
     if reason is null or length(reason) not between 5 and 500 or auth.uid() is null then raise exception 'purchase_approval_reason_required'; end if;
     new.ocr_data := new.ocr_data || jsonb_build_object('evidence_override_reason',reason,
       'evidence_override_actor',auth.uid(),'evidence_override_at',statement_timestamp());
@@ -83,7 +112,11 @@ begin
     new.ocr_data := new.ocr_data - array['evidence_override_reason','evidence_override_actor','evidence_override_at'];
   end if;
 
-  if new.storage_path is not null and (fingerprint is null or fingerprint !~ '^[a-f0-9]{64}$') then raise exception 'purchase_approval_hash_required'; end if;
+  if new.storage_path is not null and not exists (
+    select 1 from public.purchase_file_attestations a
+    where a.receipt_id=new.id and a.storage_path=new.storage_path and a.sha256=fingerprint
+  ) then raise exception 'purchase_approval_hash_required'; end if;
+  if new.storage_path is null and fingerprint is not null then raise exception 'purchase_approval_hash_required'; end if;
   if fingerprint is not null then
     perform pg_advisory_xact_lock(hashtextextended(scope_key || ':hash:' || fingerprint,163));
     if exists(select 1 from public.receipts r where r.id<>new.id and r.user_id=new.user_id

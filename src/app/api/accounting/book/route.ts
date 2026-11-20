@@ -4,6 +4,7 @@ import { businessDate } from "@/lib/finance/period";
 import { isIsoDate } from "@/lib/chat-agent";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
+import { createAdminClient } from "@/lib/supabase/admin";
 import {
   bookAvoirClient,
   bookBankTransaction,
@@ -399,7 +400,12 @@ export async function POST(req: NextRequest) {
         if (file.error || !file.data) {
           return NextResponse.json({ error: "Le fichier original doit être accessible pour vérifier les doublons." }, { status: 409 });
         }
-        confirmedOcr.evidence_sha256 = createHash("sha256").update(Buffer.from(await file.data.arrayBuffer())).digest("hex");
+        const fingerprint = createHash("sha256").update(Buffer.from(await file.data.arrayBuffer())).digest("hex");
+        const { error } = await createAdminClient().rpc("attest_purchase_file", {
+          p_receipt: receipt.id, p_path: receipt.storage_path, p_sha256: fingerprint,
+        });
+        if (error) return NextResponse.json({ error: "Le fichier original a changé ou sa vérification est indisponible." }, { status: 409 });
+        confirmedOcr.evidence_sha256 = fingerprint;
       }
 
       const ocr = confirmedOcr;
