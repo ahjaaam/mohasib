@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { DEFAULT_ACCOUNTING_SETTINGS, normalizeAccountingSettings } from "./accounting-settings";
 
 describe("normalizeAccountingSettings", () => {
+  it("preserves configured rounding accounts and leaves invalid values unset", () => {
+    expect(normalizeAccountingSettings({ roundingDebitAccount: "6588", roundingCreditAccount: "invalid" }))
+      .toMatchObject({ roundingDebitAccount: "6588" });
+    expect(normalizeAccountingSettings({ roundingCreditAccount: "invalid" })).not.toHaveProperty("roundingCreditAccount");
+  });
+
   it("uses CGNC defaults when no settings were saved", () => {
     expect(normalizeAccountingSettings(null)).toEqual(DEFAULT_ACCOUNTING_SETTINGS);
   });

@@ -7,7 +7,7 @@ import { resolveAccountOwnerId } from "@/lib/account-owner";
 import { logAudit } from "@/lib/audit";
 import { getRequestMeta } from "@/lib/request-meta";
 import { getInvoiceNumberPrefix, getNextInvoiceDocumentNumber } from "@/lib/document-numbers";
-import { buildSalesInvoiceEntries } from "@/lib/accounting-engine";
+import { buildSalesInvoiceEntries, journalAmountsForPosting } from "@/lib/accounting-engine";
 
 export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -69,9 +69,7 @@ export async function POST(req: NextRequest, { params }: { params: Promise<{ id:
         p_quote_id: id, p_revision: quote.updated_at, p_invoice_id: invoiceId,
         p_invoice_number: number, p_issue_date: issueDate, p_due_date: dueDate,
         p_company_id: companyId, p_dossier_id: dossierId,
-        p_entries: entries.map(entry => ({
-          ...entry, debit: Math.round(entry.debit * 100) / 100, credit: Math.round(entry.credit * 100) / 100,
-        })),
+        p_entries: journalAmountsForPosting(entries),
       });
     }
 

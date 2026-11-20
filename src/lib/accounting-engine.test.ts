@@ -5,8 +5,32 @@ import {
   bookPurchaseInvoice,
   bookSalesInvoice,
   bookSupplierCreditNote,
+  journalAmountsForPosting,
   supplierCreditNoteCounterpartAccount,
 } from "./accounting-engine";
+
+describe("journalAmountsForPosting", () => {
+  const entry = { journal: "VT", compte: "7111", compte_label: "Ventes", libelle: "Test",
+    source_type: "invoice", source_id: "source", date_ecriture: "2026-01-01" };
+
+  it("preserves fractional lines and large valid amounts for decimal SQL", () => {
+    const rows = journalAmountsForPosting([
+      { ...entry, debit: 100_000_000.004, credit: 0 },
+      { ...entry, debit: 0.004, credit: 0 },
+      { ...entry, debit: 0, credit: 100_000_000.008 },
+    ]);
+    expect(rows.map(({ debit, credit }) => [debit, credit])).toEqual([
+      ["100000000.00400000", "0.00000000"], ["0.00400000", "0.00000000"],
+      ["0.00000000", "100000000.00800000"],
+    ]);
+  });
+
+  it("rejects an unmatched cent before posting", () => {
+    expect(() => journalAmountsForPosting([
+      { ...entry, debit: 10.01, credit: 0 }, { ...entry, debit: 0, credit: 10 },
+    ])).toThrow("doivent être égaux");
+  });
+});
 
 describe("bookPurchaseInvoice", () => {
   it("sends confirmed OCR and the balanced purchase lines to the atomic receipt finalizer", async () => {

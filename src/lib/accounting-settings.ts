@@ -13,11 +13,16 @@ export type AccountingSettings = {
   salesSettlementDiscountAccount: string;
   purchaseSettlementDiscountAccount: string;
   bankAccount: string;
+  roundingDebitAccount?: string;
+  roundingCreditAccount?: string;
   revenueCategoryAccounts: Record<string, string>;
   expenseCategoryAccounts: Record<string, string>;
 };
 
-export type BaseAccountingSettingKey = Exclude<keyof AccountingSettings, "revenueCategoryAccounts" | "expenseCategoryAccounts">;
+export type BaseAccountingSettingKey = Exclude<keyof AccountingSettings,
+  "revenueCategoryAccounts" | "expenseCategoryAccounts" | "roundingDebitAccount" | "roundingCreditAccount">;
+
+export const ROUNDING_ACCOUNT_CLASSES = [1, 2, 3, 4, 5, 6, 7];
 
 export const DEFAULT_ACCOUNTING_SETTINGS: AccountingSettings = {
   clientAccount: "3421",
@@ -99,6 +104,10 @@ export function normalizeAccountingSettings(value: unknown): AccountingSettings 
 
   return {
     ...baseSettings,
+    ...(isValidAccountingAccountCode(input.roundingDebitAccount, ROUNDING_ACCOUNT_CLASSES)
+      ? { roundingDebitAccount: input.roundingDebitAccount } : {}),
+    ...(isValidAccountingAccountCode(input.roundingCreditAccount, ROUNDING_ACCOUNT_CLASSES)
+      ? { roundingCreditAccount: input.roundingCreditAccount } : {}),
     revenueCategoryAccounts: normalizeCategoryAccounts(input.revenueCategoryAccounts, DEFAULT_REVENUE_CATEGORY_ACCOUNTS, [7]),
     expenseCategoryAccounts: normalizeCategoryAccounts(input.expenseCategoryAccounts, DEFAULT_EXPENSE_CATEGORY_ACCOUNTS, [2, 6]),
   };

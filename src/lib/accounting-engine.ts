@@ -98,12 +98,32 @@ interface JournalEntry {
 
 // ── Helpers ───────────────────────────────────────────────────────────────────
 
-function validateBalance(entries: JournalEntry[]) {
-  const totalDebit  = entries.reduce((s, e) => s + e.debit,  0);
-  const totalCredit = entries.reduce((s, e) => s + e.credit, 0);
-  if (Math.abs(totalDebit - totalCredit) > 0.01) {
-    throw new Error(`Double-entry imbalance: debit=${totalDebit.toFixed(2)} credit=${totalCredit.toFixed(2)}`);
+const postingDecimal = new Intl.NumberFormat("en-US", {
+  useGrouping: false, minimumFractionDigits: 8, maximumFractionDigits: 8,
+});
+
+export function journalAmountsForPosting(entries: JournalEntry[]) {
+  const scale = BigInt(100_000_000);
+  function exactAmount(value: number) {
+    if (!Number.isFinite(value) || value < 0 || value >= 10_000_000_000_000) {
+      throw new Error("Montant d’écriture hors limites.");
+    }
+    const text = postingDecimal.format(value === 0 ? 0 : value);
+    const [whole, fraction] = text.split(".");
+    return { text, units: BigInt(whole) * scale + BigInt(fraction) };
   }
+
+  let debits = BigInt(0);
+  let credits = BigInt(0);
+  const lines = entries.map((entry) => {
+    const debit = exactAmount(entry.debit);
+    const credit = exactAmount(entry.credit);
+    debits += debit.units;
+    credits += credit.units;
+    return { ...entry, debit: debit.text, credit: credit.text };
+  });
+  if (debits !== credits) throw new Error("Les débits et les crédits de l’écriture doivent être égaux.");
+  return lines;
 }
 
 async function isAlreadyBooked(supabase: any, sourceId: string): Promise<boolean> {
@@ -128,10 +148,8 @@ async function insertEntries(
     confirmedOcr?: Record<string, unknown>;
   },
 ) {
-  const rows = entries.map((e) => ({
+  const rows = journalAmountsForPosting(entries).map((e) => ({
     ...e,
-    debit:  Math.round(e.debit  * 100) / 100,
-    credit: Math.round(e.credit * 100) / 100,
     ...(companyId ? { company_id: companyId } : {}),
     ...(dossierId ? { dossier_id: dossierId } : {}),
   }));
@@ -160,7 +178,9 @@ async function insertEntries(
   }
 
   // Test doubles and non-Supabase adapters keep the direct insertion path.
-  const { error } = await supabase.from("ecritures_comptables").insert(rows);
+  const { error } = await supabase.from("ecritures_comptables").insert(rows.map(row => ({
+    ...row, debit: Number(row.debit), credit: Number(row.credit),
+  })));
   if (error) throw new Error(`Failed to insert journal entries: ${error.message}`);
 }
 
@@ -266,7 +286,6 @@ export function buildSalesInvoiceEntries(
     });
   }
 
-  validateBalance(entries);
   return entries;
 }
 
@@ -350,7 +369,6 @@ export async function bookPurchaseInvoice(
     numero_piece: purchase.reference ?? undefined,
   });
 
-  validateBalance(entries);
   await insertEntries(supabase, entries, companyId, dossierId, options);
 }
 
@@ -438,7 +456,6 @@ export async function bookSupplierCreditNote(
     });
   }
 
-  validateBalance(entries);
   await insertEntries(supabase, entries, companyId, dossierId, options);
 }
 
@@ -556,7 +573,6 @@ export async function bookBankTransaction(
     );
   }
 
-  validateBalance(entries);
   await insertEntries(supabase, entries, companyId, dossierId);
 }
 
@@ -633,6 +649,5 @@ export async function bookAvoirClient(
     });
   }
 
-  validateBalance(entries);
   await insertEntries(supabase, entries, companyId, dossierId, options);
 }

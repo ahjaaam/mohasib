@@ -8,6 +8,7 @@ import {
   ACCOUNTING_SETTING_CLASSES,
   isValidAccountingAccountCode,
   normalizeAccountingSettings,
+  ROUNDING_ACCOUNT_CLASSES,
   type BaseAccountingSettingKey,
 } from "@/lib/accounting-settings";
 import { DEFAULT_EXPENSE_CATEGORY_ACCOUNTS, DEFAULT_REVENUE_CATEGORY_ACCOUNTS, getAccountLabel } from "@/lib/cgnc-mapping";
@@ -34,13 +35,14 @@ const FIELDS: Array<{ key: BaseAccountingSettingKey; label: string; description:
   { key: "bankAccount", label: "Compte banque", description: "Encaissements et décaissements bancaires" },
 ];
 
-function AccountCodeField({ value, allowedClasses, onChange, ariaLabel }: {
+function AccountCodeField({ value, allowedClasses, onChange, ariaLabel, optional = false }: {
   value: string;
   allowedClasses: number[];
   onChange: (value: string) => void;
   ariaLabel: string;
 }) {
-  const valid = isValidAccountingAccountCode(value, allowedClasses);
+  const valid = (optional && !value) || isValidAccountingAccountCode(value, allowedClasses);
+  optional?: boolean;
   const label = getAccountLabel(value);
   return (
     <div>
@@ -55,7 +57,7 @@ function AccountCodeField({ value, allowedClasses, onChange, ariaLabel }: {
         onChange={event => onChange(event.target.value.replace(/\D/g, ""))}
       />
       <span className={`mt-1 block text-[9.5px] ${valid ? "text-[#9CA3AF]" : "text-[#DC2626]"}`}>
-        {valid ? (label === value ? "Compte personnalisé" : label) : `Compte de classe ${allowedClasses.join(" ou ")} requis (4 à 12 chiffres)`}
+        {valid ? (value ? (label === value ? "Compte personnalisé" : label) : "Non configuré") : `Compte de classe ${allowedClasses.join(" ou ")} requis (4 à 12 chiffres)`}
       </span>
     </div>
   );
@@ -70,7 +72,9 @@ export default function AccountingEntriesTab({ target, targetId, initialSettings
     const invalidFixed = FIELDS.some(field => !isValidAccountingAccountCode(settings[field.key], ACCOUNTING_SETTING_CLASSES[field.key]));
     const invalidRevenue = Object.values(settings.revenueCategoryAccounts).some(account => !isValidAccountingAccountCode(account, [7]));
     const invalidExpenses = Object.values(settings.expenseCategoryAccounts).some(account => !isValidAccountingAccountCode(account, [2, 6]));
-    if (invalidFixed || invalidRevenue || invalidExpenses) {
+    const invalidRounding = [settings.roundingDebitAccount, settings.roundingCreditAccount].some(account =>
+      account && !isValidAccountingAccountCode(account, ROUNDING_ACCOUNT_CLASSES));
+    if (invalidFixed || invalidRounding || invalidRevenue || invalidExpenses) {
       toast.error("Corrigez les numéros de compte signalés avant d’enregistrer.");
       return;
     }
@@ -140,6 +144,16 @@ export default function AccountingEntriesTab({ target, targetId, initialSettings
             Un compte choisi manuellement lors du contrôle d’un import reste prioritaire sur le mapping automatique.
           </div>
       </section>
+            {([
+              ["roundingDebitAccount", "Compte d’écart d’arrondi au débit"],
+              ["roundingCreditAccount", "Compte d’écart d’arrondi au crédit"],
+            ] as const).map(([key, label]) => (
+              <label key={key} className="flex flex-col gap-1.5">
+                <span className="text-[11px] font-medium">{label}</span>
+                <AccountCodeField value={settings[key] ?? ""} allowedClasses={ROUNDING_ACCOUNT_CLASSES}
+                  ariaLabel={label} optional onChange={value => setSettings(current => ({ ...current, [key]: value }))} />
+              </label>
+            ))}
 
       <section>
         <div className="mb-3 px-1">
