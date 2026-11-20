@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { computeInvoiceDiscount, purchaseCommercialDiscountAccount, salesCommercialDiscountAccount } from "./invoice-discounts";
+import { calculateInvoiceTax, computeInvoiceDiscount, purchaseCommercialDiscountAccount, salesCommercialDiscountAccount } from "./invoice-discounts";
 
 describe("invoice discounts", () => {
+  it("rounds tax once per rate unless line rounding is selected", () => {
+    const lines = [{ ht: 0.03, rate: 20 }, { ht: 0.03, rate: 20 }, { ht: 0.03, rate: 14 }];
+    expect(calculateInvoiceTax(lines)).toBe(0.01);
+    expect(calculateInvoiceTax(lines, "line")).toBe(0.02);
+  });
+
   it("reduces the taxable base for a percentage discount", () => {
     expect(computeInvoiceDiscount({ grossSubtotal: 1_000, grossTax: 200, type: "remise_commerciale", mode: "percent", value: 10 })).toEqual({
       grossSubtotal: 1_000,
