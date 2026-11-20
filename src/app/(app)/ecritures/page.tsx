@@ -1,3 +1,5 @@
+import FinanceTracePanel from "@/components/FinanceTracePanel";
+import { loadFinanceTrustReport, readFinancePeriod } from "@/lib/finance/report.server";
 export const dynamic = "force-dynamic";
 
 import Link from "next/link";
@@ -23,9 +25,9 @@ const JOURNAL_LABELS: Record<JournalFilter, string> = {
 export default async function EcrituresPage({
   searchParams,
 }: {
-  searchParams: Promise<{ periode?: string; journal?: string; q?: string }>;
+  searchParams: Promise<{ periode?: string; journal?: string; q?: string; diagnostic?: string; from?: string; until?: string }>;
 }) {
-  const { periode: periodeParam, journal: journalParam, q } = await searchParams;
+  const { periode: periodeParam, journal: journalParam, q, diagnostic, from: traceFrom, until: traceUntil } = await searchParams;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/connexion");
@@ -48,8 +50,12 @@ export default async function EcrituresPage({
     p_from: from, p_until: until, p_journal: journal === "ALL" ? null : journal,
   }) : { data: null, error: null };
   const snapshot = !error ? data as PilotFinancialReport | null : null;
+  const tracePeriod = traceFrom || traceUntil ? readFinancePeriod(traceFrom, traceUntil) : { from, until };
+  const trace = diagnostic === "1" && companyId && tracePeriod
+    ? await loadFinanceTrustReport(supabase, companyId, null, tracePeriod).catch(() => null)
+    : null;
   const filteredRows = (snapshot?.rows ?? []).flatMap((row): EcritureRow[] => {
-    if (search && ![row.numero_piece, row.compte, row.libelle].some(value =>
+    if (search && ![row.id, row.numero_piece, row.compte, row.libelle].some(value =>
       value?.toLocaleLowerCase("fr").includes(search))) return [];
     return [{
       date: row.date_ecriture, numero_piece: row.numero_piece ?? "",
@@ -75,6 +81,7 @@ export default async function EcrituresPage({
 
       <div className="flex items-center gap-3 mb-4 flex-wrap">
         <EcrituresFilters basePath="/ecritures" period={period} journal={journal} search={search} />
+        <Link href={`/ecritures?periode=${period}&diagnostic=1`} className="text-sm underline">Vérifier les montants</Link>
 
         <form action="/ecritures" method="get" className="relative flex-1 max-w-[280px]">
           <input type="hidden" name="periode" value={period} />
@@ -82,6 +89,10 @@ export default async function EcrituresPage({
           <input name="q" defaultValue={search} placeholder="N° Pièce, Compte, Libellé..." className="input py-1.5 text-[12px] w-full" />
         </form>
       </div>
+
+      {diagnostic === "1" && (trace ? <FinanceTracePanel report={trace} metrics={[
+        "billedHt", "ledgerRevenue", "receivables", "payables", "collectedVat", "deductibleVat", "cashBalance",
+      ]} /> : <p role="status">Le détail des montants est indisponible.</p>)}
 
       <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl overflow-hidden">
         <div className="flex items-center justify-between px-4 py-2.5 bg-[#F9F9F6] border-b border-[rgba(0,0,0,0.06)]">

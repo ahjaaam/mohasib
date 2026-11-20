@@ -57,7 +57,7 @@ export default async function DossierEcrituresPage({
   }) : { data: null, error: null };
   const snapshot = !error ? data as PilotFinancialReport | null : null;
   const filteredRows = (snapshot?.rows ?? []).flatMap((row): EcritureRow[] => {
-    if (search && ![row.numero_piece, row.compte, row.libelle].some(value =>
+    if (search && ![row.id, row.numero_piece, row.compte, row.libelle].some(value =>
       value?.toLocaleLowerCase("fr").includes(search))) return [];
     return [{
       date: row.date_ecriture, numero_piece: row.numero_piece ?? "",

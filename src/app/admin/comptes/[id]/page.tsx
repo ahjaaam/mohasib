@@ -1,3 +1,4 @@
+import FinanceDiagnostics, { type FinanceDiagnosticSearch } from "@/components/admin/FinanceDiagnostics";
 import { notFound } from "next/navigation";
 import Link from "next/link";
 import { AccountControls, DeleteAccountControl, MemberAccessScopeSelect, MemberToggle, WorkspaceControls } from "@/components/admin/AdminControls";
@@ -6,7 +7,7 @@ import { accountStatus, adminContext, authUserMap, formatDate, formatMoney } fro
 import { TRIAL_LIMITS } from "@/lib/trial-limits";
 import { pricingPlanLabel } from "@/lib/pricing";
 
-export default async function AccountDetailPage({ params }: { params: Promise<{ id: string }> }) {
+export default async function AccountDetailPage({ params, searchParams }: { params: Promise<{ id: string }>; searchParams: Promise<FinanceDiagnosticSearch> }) {
   const { id } = await params;
   const { admin } = await adminContext();
   const now = new Date();
@@ -66,6 +67,7 @@ export default async function AccountDetailPage({ params }: { params: Promise<{ 
   const firstInvoice = [...(accountInvoices.data ?? [])].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))[0]?.created_at;
   const firstDocument = [...(accountDocuments.data ?? [])].sort((a, b) => String(a.created_at).localeCompare(String(b.created_at)))[0]?.created_at;
   return <div>
+    <FinanceDiagnostics companyId={id} dossiers={workspaces ?? []} search={await searchParams} />
     <div className="mb-5 flex flex-wrap items-start justify-between gap-3"><div><div className="flex items-center gap-2"><h1 className="text-xl font-bold">{company.raison_sociale || "Compte sans nom"}</h1><StatusBadge status={accountStatus(company)} /></div><p className="mt-1 text-xs text-gray-500">{owner?.email || "—"} · {company.user_type || "—"} · créé {formatDate(company.created_at)}</p></div><div className="flex flex-wrap gap-2"><a href={`/api/admin/accounts/${company.id}/export`} className="rounded border border-black/15 px-3 py-2 text-xs font-semibold">Exporter les données</a><AdminAction endpoint={`/api/admin/accounts/${company.id}/reset-usage`} label="Réinitialiser l’usage" danger /><Link href={`/admin/notifications?company=${company.id}`} className="rounded bg-[#C8924A] px-3 py-2 text-xs font-bold text-white">Envoyer une notification</Link></div></div>
     <div className="mb-5 grid gap-3 sm:grid-cols-2 xl:grid-cols-5">{[
       ["Tarif", pricingPlanLabel(company.plan)],
