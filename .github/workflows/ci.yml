@@ -51,7 +51,7 @@ jobs:
         run: npm run typecheck
 
       - name: Check numbers trust oracle and database guards
-        run: npx --no-install vitest run --maxWorkers=2 --testTimeout=15000 src/lib/finance src/lib/pilot-ledger-db.test.ts src/lib/pilot-payment-db.test.ts src/lib/bank-import-verification.test.ts src/lib/invoice-discounts.test.ts
+        run: npx --no-install vitest run --maxWorkers=2 --testTimeout=15000 src/lib/finance src/lib/pilot-ledger-db.test.ts src/lib/pilot-payment-db.test.ts src/lib/bank-import-verification.test.ts src/lib/invoice-discounts.test.ts src/lib/payment-deadlines-export.test.ts src/app/api/finance/trust/route.test.ts
 
       - name: Run tests
         run: npm test

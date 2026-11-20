@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { createClient } from "@/lib/supabase/server";
-import { loadFinanceTrustReport, readFinancePeriod } from "@/lib/finance/report.server";
-import { FINANCE_METRICS, type FinanceMetric } from "@/lib/finance/report";
+import { loadFinanceTrustReport, readFinancePeriod } from "../../../../lib/finance/report.server";
+import { FINANCE_METRICS, type FinanceMetric } from "../../../../lib/finance/report";
 
 export async function GET(request: Request) {
   const db = await createClient();

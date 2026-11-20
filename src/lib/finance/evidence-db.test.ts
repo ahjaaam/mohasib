@@ -20,17 +20,19 @@ beforeAll(async () => {
     create table invoices(id uuid primary key,user_id uuid,dossier_id uuid,issue_date date,due_date date,subtotal numeric,
       tax_amount numeric,total numeric,discount_amount numeric,invoice_type text,linked_invoice_id uuid,client_id uuid,currency text,status text);
     create table ecritures_comptables(id uuid primary key,company_id uuid,dossier_id uuid,date_ecriture date,
-      source_type text,source_id uuid,compte text,debit numeric,credit numeric,is_validated bool);
-    create table receipts(id uuid primary key,user_id uuid,dossier_id uuid,ocr_data jsonb,status text,document_area text,storage_path text);
+      source_type text,source_id uuid,compte text,debit numeric,credit numeric,is_validated bool,created_at timestamptz default now());
+    create table receipts(id uuid primary key,user_id uuid,dossier_id uuid,ocr_data jsonb,status text,document_area text,storage_path text,created_at timestamptz default now());
     create table transactions(id uuid primary key,user_id uuid,dossier_id uuid,date date,type text,category text,source text,amount numeric,
       currency text,statement_account_key text);
     create table invoice_payments(id uuid primary key,date_paiement date,montant numeric,invoice_id uuid,inbox_item_id uuid,
-      payment_type text,allocation_status text);
+      payment_type text,allocation_status text,company_id uuid,dossier_id uuid,created_at timestamptz default now());
     create table bank_statement_imports(id uuid primary key,owner_id uuid,dossier_id uuid,closing_date date,account_key text,
       opening_balance numeric,closing_balance numeric,created_at timestamptz,rows jsonb);
     create table customer_collections(id uuid primary key,invoice_id uuid,payment_date date,unallocated_credit numeric);
     create table customer_refunds(id uuid primary key,invoice_id uuid,refund_date date,amount numeric);
     create table avoirs_fournisseurs(id uuid primary key,linked_receipt_id uuid,user_id uuid,dossier_id uuid,date date,total numeric,statut text);
+    create table accounting_periods(id uuid primary key,company_id uuid,dossier_id uuid,annee int,mois int,
+      is_locked bool,is_unlocked bool,locked_at timestamptz);
     create table accounting_booking_batches(company_id uuid,dossier_id uuid,source_type text,source_id uuid);
     create function guard_financial_period_write() returns trigger language plpgsql as 'begin return new; end';
   `);
@@ -111,4 +113,16 @@ it("blocks unmatched accounting proof and duplicate SHA-256, and records a named
     .resolves.toMatchObject({ affectedRows: 1 });
   await expect(approve(duplicate, { ...clean, receipt_number: "B1", evidence_override_reason: "Vérifié sur pièce" }))
     .rejects.toThrow("purchase_duplicate_file");
+});
+
+
+it("runs historical preflight read-only and returns existing imbalance candidates", async () => {
+  const script = await readFile("scripts/numbers-trust-preflight.sql", "utf8");
+  const results = await db.exec(script);
+  const rows = results.flatMap(result => result.rows);
+  expect(rows).toEqual(expect.arrayContaining([
+    expect.objectContaining({ source_id: invoice, residual_mad: "-100.10" }),
+  ]));
+  expect((await db.query("select count(*)::int as count from invoices where id=$1", [invoice])).rows)
+    .toEqual([{ count: 1 }]);
 });
