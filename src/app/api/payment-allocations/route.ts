@@ -242,6 +242,10 @@ export async function POST(req: NextRequest) {
 
     const body = await req.json();
     const transactionId = String(body.transaction_id ?? "");
+    const requestId = String(body.request_id ?? "");
+    if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(requestId)) {
+      return NextResponse.json({ error: "Identifiant de règlement requis." }, { status: 400 });
+    }
     const allocations = Array.isArray(body.allocations) ? body.allocations as AllocationInput[] : [];
     if (!transactionId || allocations.length === 0) {
       return NextResponse.json({ error: "Transaction et affectations requises" }, { status: 400 });
@@ -249,7 +253,7 @@ export async function POST(req: NextRequest) {
     if (allocations.some(item =>
       !["client_invoice", "supplier_document"].includes(item.document_type)
       || !item.document_id
-      || !Number.isFinite(Number(item.amount))
+      || !/^\d{1,10}(?:\.\d{1,2})?$/.test(String(item.amount))
       || Number(item.amount) <= 0
     )) {
       return NextResponse.json({ error: "Affectation invalide" }, { status: 400 });
@@ -270,12 +274,15 @@ export async function POST(req: NextRequest) {
       p_allocations: allocations.map(item => ({
         document_type: item.document_type,
         document_id: item.document_id,
-        amount: Number(Number(item.amount).toFixed(2)),
+        amount: Number(item.amount),
       })),
       p_match_method: "manual",
+      p_request_id: requestId,
     });
     if (error) {
       const messages: Record<string, string> = {
+        payment_request_conflict: "Cette demande de règlement a déjà été utilisée.",
+        period_locked: "La période comptable est verrouillée.",
         allocation_exceeds_transaction: "Le total affecté dépasse le montant restant de la transaction.",
         allocation_exceeds_document: "Un montant affecté dépasse le solde du document.",
         client_invoice_requires_income: "Une facture client doit être liée à un encaissement.",
@@ -286,11 +293,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ error: known ? messages[known] : error.message }, { status: 400 });
     }
 
-    await supabase
-      .from("transactions")
-      .update({ workflow_status: "matched" })
-      .eq("id", transaction.id)
-      .eq("workflow_status", "imported");
+    if (data?.replayed) return NextResponse.json({ success: true, result: data });
 
     await logAudit({
       userId: user.id,
