@@ -112,6 +112,23 @@ it("caps cash allocation after credits, preserves the excess and makes retries r
     expect((await refund(id(24), 40)).rows[0].result).toMatchObject({ amount: 40, replayed: false });
     expect((await refund(id(24), 40)).rows[0].result).toMatchObject({ amount: 40, replayed: true });
     expect((await db.query("select count(*)::int as count from customer_refunds")).rows).toEqual([{ count: 1 }]);
+    const competingInvoice = id(25);
+    const depositIds = [id(26), id(27)];
+    await db.query(`insert into invoices(id,user_id,client_id,currency,issue_date,invoice_type,status,total)
+      values($1,$2,$3,'MAD','2026-01-01','facture','sent',100)`, [competingInvoice, owner, client]);
+    await db.query(`insert into transactions(id,user_id,type,amount,date,workflow_status,currency) values
+      ($1,$3,'income',100,'2026-01-02','imported','MAD'),($2,$3,'income',100,'2026-01-02','imported','MAD')`,
+    [...depositIds, owner]);
+    const attempts = await Promise.allSettled(depositIds.map((depositId, index) => db.query(
+      "select confirm_payment_allocations($1,$2::jsonb,'manual',$3)",
+      [depositId, JSON.stringify([{ document_type: "client_invoice", document_id: competingInvoice, amount: 80 }]), id(28 + index)],
+    )));
+    expect(attempts.filter(result => result.status === "fulfilled")).toHaveLength(1);
+    expect(attempts.find(result => result.status === "rejected")).toMatchObject({
+      reason: expect.objectContaining({ message: expect.stringContaining("allocation_exceeds_document") }),
+    });
+    expect((await db.query("select sum(montant)::text as total from invoice_payments where invoice_id=$1", [competingInvoice])).rows)
+      .toEqual([{ total: "80.00" }]);
   } finally {
     await db.close();
   }
