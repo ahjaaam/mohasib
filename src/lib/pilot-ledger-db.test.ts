@@ -133,6 +133,10 @@ it("ties the golden billing and ledger metrics to one cutover-aware snapshot", a
     days: [{ date: "2026-05-01", billed: 700, revenue: 650, documents: 2, foreignDocuments: 1, entries: 4 }],
   });
   expect(result.rows[0].snapshot.asOf).toEqual(expect.any(String));
+  await db.query("select set_config('fixture.actor',$1,false)", [uuid(100)]);
+  const inaccessible = await db.query("select pilot_financial_snapshot($1,null,'2026-05-01','2026-06-01') as snapshot", [company]);
+  expect(inaccessible.rows).toEqual([{ snapshot: null }]);
+  await db.query("select set_config('fixture.actor',$1,false)", [owner]);
 });
 
 it("keeps the tax point pending and retains dated rate versions", async () => {

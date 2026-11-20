@@ -5,6 +5,7 @@ import { notFound, redirect } from "next/navigation";
 import ExportClient from "./ExportClient";
 import { resolveAccountOwnerId } from "@/lib/account-owner";
 import { requirePlanFeature } from "@/lib/api-plan";
+import { resolveTeamContext } from "@/lib/team";
 
 export default async function ExportPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
@@ -25,6 +26,8 @@ export default async function ExportPage({ params }: { params: Promise<{ id: str
   if (!dossier) notFound();
 
   const { data: company } = await supabase.from("companies").select("id").eq("user_id", ownerId).maybeSingle();
-  if (!company) notFound();
-  return <ExportClient dossier={dossier} companyId={company.id} />;
+  const team = await resolveTeamContext(user.id);
+  const companyId = team?.companyId ?? company?.id;
+  if (!companyId) notFound();
+  return <ExportClient dossier={dossier} companyId={companyId} />;
 }
