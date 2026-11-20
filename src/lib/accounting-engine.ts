@@ -21,6 +21,8 @@ export interface BookableInvoice {
   total: number;       // TTC
   subtotal: number;    // HT
   tax_amount: number;  // TVA total
+  tax_rate?: number;
+  vat_treatment?: string | null;
   discount_type?: DiscountType | null;
   discount_amount?: number;
   items: Array<{
@@ -174,6 +176,14 @@ export async function bookSalesInvoice(
 ) {
   if (!options?.finalizeDraftInvoice && await isAlreadyBooked(supabase, invoice.id)) return;
 
+  const entries = buildSalesInvoiceEntries(invoice, accountingSettings);
+  await insertEntries(supabase, entries, companyId, dossierId, options);
+}
+
+export function buildSalesInvoiceEntries(
+  invoice: BookableInvoice,
+  accountingSettings?: Partial<AccountingSettings> | null,
+) {
   const accounts = normalizeAccountingSettings(accountingSettings);
   const clientName = invoice.clients?.name ?? "Client";
   const entries: JournalEntry[] = [];
@@ -201,7 +211,7 @@ export async function bookSalesInvoice(
 
   // If no items breakdown, use invoice subtotal
   if (invoice.items.length === 0) {
-    groupedByRate[20] = invoice.subtotal;
+    groupedByRate[invoice.tax_rate ?? 20] = invoice.subtotal;
   }
 
   for (const [rateStr, htAmount] of Object.entries(groupedByRate)) {
@@ -257,7 +267,7 @@ export async function bookSalesInvoice(
   }
 
   validateBalance(entries);
-  await insertEntries(supabase, entries, companyId, dossierId, options);
+  return entries;
 }
 
 // ── bookPurchaseInvoice ───────────────────────────────────────────────────────

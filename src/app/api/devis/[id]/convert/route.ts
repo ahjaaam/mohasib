@@ -1,144 +1,106 @@
 import { NextRequest, NextResponse } from "next/server";
+import { calculateAgentDueDate } from "@/lib/chat-agent";
+import { receivablesToday } from "@/lib/customer-receivables";
 import { createClient } from "@/lib/supabase/server";
 import { authorizePermission } from "@/lib/api-permissions";
-import { createVersion, logAccountingEvent, logAudit } from "@/lib/audit";
+import { resolveAccountOwnerId } from "@/lib/account-owner";
+import { logAudit } from "@/lib/audit";
 import { getRequestMeta } from "@/lib/request-meta";
 import { getInvoiceNumberPrefix, getNextInvoiceDocumentNumber } from "@/lib/document-numbers";
+import { buildSalesInvoiceEntries } from "@/lib/accounting-engine";
 
-export async function POST(
-  req: NextRequest,
-  { params }: { params: Promise<{ id: string }> }
-) {
+export async function POST(req: NextRequest, { params }: { params: Promise<{ id: string }> }) {
   try {
     const { id } = await params;
-    const supabase = await createClient();
+    const db = await createClient();
+    const { data: { user } } = await db.auth.getUser();
+    if (!user) return NextResponse.json({ error: "Connexion requise." }, { status: 401 });
+    const owner = await resolveAccountOwnerId(user.id);
+    const { data: quote, error } = await db.from("invoices").select("*, clients(name)")
+      .eq("id", id).eq("user_id", owner).eq("invoice_type", "devis").maybeSingle();
+    if (error || !quote) return NextResponse.json({ error: "Devis introuvable." }, { status: 404 });
 
-    const { data: { user } } = await supabase.auth.getUser();
-    if (!user) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    const permission = await authorizePermission("invoice", "create");
-    if (permission.response) return permission.response;
-
-    const { data: devis, error: fetchErr } = await supabase
-      .from("invoices")
-      .select("*")
-      .eq("id", id)
-      .eq("user_id", user.id)
-      .single();
-
-    if (fetchErr || !devis) {
-      return NextResponse.json({ error: "Devis introuvable" }, { status: 404 });
-    }
-    if (devis.invoice_type !== "devis") {
-      return NextResponse.json({ error: "Ce document n'est pas un devis" }, { status: 400 });
+    const scope = { dossierId: quote.dossier_id };
+    for (const resource of ["invoice", "accounting"]) {
+      const permission = await authorizePermission(resource, "create", scope);
+      if (permission.response) return permission.response;
     }
 
-    const invoicePrefix = await getInvoiceNumberPrefix(supabase, {
-      userId: devis.user_id,
-      dossierId: devis.dossier_id,
-    });
-    let invoiceNumber = await getNextInvoiceDocumentNumber(supabase, {
-      prefix: invoicePrefix,
-      userId: devis.user_id,
-      dossierId: devis.dossier_id,
-    });
+    const dossierId = quote.dossier_id;
+    const settingsQuery = dossierId
+      ? db.from("dossiers").select("id,invoice_payment_delay,accounting_settings").eq("id", dossierId).eq("fiduciaire_user_id", owner)
+      : db.from("companies").select("id,invoice_payment_delay,accounting_settings").eq("user_id", owner);
+    let clientQuery = db.from("clients").select("invoice_payment_delay").eq("user_id", owner).eq("id", quote.client_id);
+    clientQuery = dossierId ? clientQuery.eq("dossier_id", dossierId) : clientQuery.is("dossier_id", null);
+    const [settings, client] = await Promise.all([
+      settingsQuery.maybeSingle(),
+      quote.client_id ? clientQuery.maybeSingle() : { data: null, error: null },
+    ]);
+    if (!settings.data || settings.error || client.error) {
+      return NextResponse.json({ error: "Paramètres de facturation indisponibles." }, { status: 503 });
+    }
 
-    const today = new Date().toISOString().split("T")[0];
-    const dueDate = new Date();
-    dueDate.setDate(dueDate.getDate() + 30);
-
-    const insertInvoice = (number: string) => supabase
-        .from("invoices")
-        .insert({
-        user_id: devis.user_id,
-        client_id: devis.client_id,
+    const issueDate = receivablesToday();
+    const dueDate = calculateAgentDueDate(issueDate, client.data?.invoice_payment_delay ?? settings.data.invoice_payment_delay);
+    const getNumber = async () => getNextInvoiceDocumentNumber(db, {
+      userId: owner,
+      dossierId,
+      prefix: await getInvoiceNumberPrefix(db, { userId: owner, dossierId }),
+      year: Number(issueDate.slice(0, 4)),
+    });
+    const invoiceId = crypto.randomUUID();
+    const companyId = dossierId ? null : settings.data.id;
+    async function convert(number: string) {
+      const entries = quote.converted_to_invoice_id ? [] : buildSalesInvoiceEntries({
+        id: invoiceId,
         invoice_number: number,
-        invoice_type: "facture",
-        status: "sent",
-        issue_date: today,
-        due_date: dueDate.toISOString().split("T")[0],
-        subtotal: devis.subtotal,
-        tax_rate: devis.tax_rate,
-        tax_amount: devis.tax_amount,
-        total: devis.total,
-        currency: devis.currency ?? "MAD",
-        notes: devis.devis_notes ?? devis.notes,
-        items: devis.items,
-        ...(devis.dossier_id ? { dossier_id: devis.dossier_id } : {}),
-      })
-        .select("*")
-        .single();
-
-    let { data: newInv, error: insertErr } = await insertInvoice(invoiceNumber);
-
-    if (insertErr && (insertErr.code === "23505" || /duplicate key/i.test(insertErr.message ?? ""))) {
-      invoiceNumber = await getNextInvoiceDocumentNumber(supabase, {
-        prefix: invoicePrefix,
-        userId: devis.user_id,
-        dossierId: devis.dossier_id,
+        issue_date: issueDate,
+        total: Number(quote.total),
+        subtotal: Number(quote.subtotal),
+        tax_amount: Number(quote.tax_amount),
+        tax_rate: Number(quote.tax_rate),
+        vat_treatment: quote.vat_treatment,
+        discount_type: quote.discount_type,
+        discount_amount: Number(quote.discount_amount ?? 0),
+        items: quote.items ?? [],
+        clients: quote.clients,
+      }, settings.data?.accounting_settings);
+      return db.rpc("convert_accepted_quote", {
+        p_quote_id: id, p_revision: quote.updated_at, p_invoice_id: invoiceId,
+        p_invoice_number: number, p_issue_date: issueDate, p_due_date: dueDate,
+        p_company_id: companyId, p_dossier_id: dossierId,
+        p_entries: entries.map(entry => ({
+          ...entry, debit: Math.round(entry.debit * 100) / 100, credit: Math.round(entry.credit * 100) / 100,
+        })),
       });
-      const retry = await insertInvoice(invoiceNumber);
-      newInv = retry.data;
-      insertErr = retry.error;
     }
 
-    if (insertErr || !newInv) {
-      return NextResponse.json({ error: insertErr?.message ?? "Erreur lors de la création de la facture" }, { status: 500 });
+    let result = await convert(quote.converted_to_invoice_id ? "" : await getNumber());
+    if (result.error?.code === "23505" && result.error.message.includes("idx_invoices_number")) {
+      result = await convert(await getNumber());
+    }
+    if (result.error || !result.data) {
+      const errors: Record<string, string> = {
+        quote_not_accepted: "Le devis doit être accepté avant sa conversion.",
+        quote_changed: "Le devis a changé. Actualisez la page avant de réessayer.",
+        quote_currency_invalid: "Seuls les devis en MAD peuvent être comptabilisés.",
+        period_locked: "La période comptable est verrouillée.",
+      };
+      const key = result.error && Object.keys(errors).find(code => result.error?.message.includes(code));
+      return NextResponse.json({ error: key ? errors[key] : "La facture n’a pas pu être créée et comptabilisée." }, { status: 409 });
     }
 
-    // Link devis to the new invoice and mark as converted
-    await supabase
-      .from("invoices")
-      .update({ converted_to_invoice_id: newInv.id })
-      .eq("id", id);
-
-    const { data: company } = await supabase
-      .from("companies")
-      .select("id")
-      .eq("user_id", user.id)
-      .single();
-    await createVersion(
-      "invoice",
-      newInv.id,
-      newInv as any,
-      user.id,
-      user.email ?? null,
-      "CREATE",
-      "Devis converti en facture",
-    );
-    await logAudit({
-      userId: user.id,
-      userEmail: user.email ?? null,
-      companyId: company?.id ?? null,
-      action: "CREATE",
-      entityType: "invoice",
-      entityId: newInv.id,
-      entityLabel: newInv.invoice_number,
-      oldValues: devis as any,
-      newValues: newInv as any,
-      ...getRequestMeta(req),
-    });
-    await logAccountingEvent({
-      companyId: company?.id ?? null,
-      eventType: "INVOICE_CREATED",
-      triggeredBy: user.id,
-      triggeredByEmail: user.email ?? null,
-      entityType: "invoice",
-      entityId: newInv.id,
-      amount: Number(newInv.total ?? 0),
-      periodMois: newInv.issue_date ? Number(String(newInv.issue_date).slice(5, 7)) : null,
-      periodAnnee: newInv.issue_date ? Number(String(newInv.issue_date).slice(0, 4)) : null,
-      eventData: { source: "devis.convert", devis, invoice: newInv },
-    });
-
-    // Fire-and-forget: book journal entries
-    fetch("/api/accounting/book", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ type: "invoice", invoiceId: newInv.id }),
-    }).catch(() => {});
-
-    return NextResponse.json({ success: true, invoice_id: newInv.id, invoice_number: newInv.invoice_number });
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message ?? String(err) }, { status: 500 });
+    if (!result.data.replayed) {
+      await logAudit({
+        userId: user.id, userEmail: user.email ?? null, companyId, dossierId,
+        action: "CREATE", entityType: "invoice", entityId: result.data.invoice_id,
+        entityLabel: result.data.invoice_number, newValues: { quoteId: id, ...result.data },
+        ...getRequestMeta(req),
+      });
+    }
+    return NextResponse.json({ success: true, ...result.data });
+  } catch (error) {
+    console.error("[devis/convert]", error);
+    return NextResponse.json({ error: "La conversion a échoué." }, { status: 500 });
   }
 }
