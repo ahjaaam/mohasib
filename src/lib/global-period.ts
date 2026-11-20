@@ -1,3 +1,6 @@
+import { formatDateInTimeZone } from "./dashboard-deadlines";
+import { isIsoDate } from "./chat-agent";
+
 export type GlobalPeriodPreset = "this_month" | "previous_month" | "this_quarter" | "this_year" | "custom" | "all";
 
 export type GlobalPeriod = {
@@ -14,18 +17,18 @@ function isoDate(year: number, month: number, day: number) {
 }
 
 function monthRange(year: number, month: number): Pick<GlobalPeriod, "start" | "end"> {
-  const firstDay = new Date(year, month, 1);
-  const normalizedYear = firstDay.getFullYear();
-  const normalizedMonth = firstDay.getMonth();
+  const firstDay = new Date(Date.UTC(year, month, 1));
+  const normalizedYear = firstDay.getUTCFullYear();
+  const normalizedMonth = firstDay.getUTCMonth();
   return {
     start: isoDate(normalizedYear, normalizedMonth, 1),
-    end: isoDate(normalizedYear, normalizedMonth, new Date(normalizedYear, normalizedMonth + 1, 0).getDate()),
+    end: isoDate(normalizedYear, normalizedMonth, new Date(Date.UTC(normalizedYear, normalizedMonth + 1, 0)).getUTCDate()),
   };
 }
 
 export function periodForPreset(preset: Exclude<GlobalPeriodPreset, "custom">, now = new Date()): GlobalPeriod {
-  const year = now.getFullYear();
-  const month = now.getMonth();
+  const [year, monthNumber] = formatDateInTimeZone(now, "Africa/Casablanca").split("-").map(Number);
+  const month = monthNumber - 1;
 
   if (preset === "all") return { preset, start: "", end: "" };
   if (preset === "this_year") return { preset, start: isoDate(year, 0, 1), end: isoDate(year, 11, 31) };
@@ -34,7 +37,7 @@ export function periodForPreset(preset: Exclude<GlobalPeriodPreset, "custom">, n
     return {
       preset,
       start: isoDate(year, firstMonth, 1),
-      end: isoDate(year, firstMonth + 2, new Date(year, firstMonth + 3, 0).getDate()),
+      end: isoDate(year, firstMonth + 2, new Date(Date.UTC(year, firstMonth + 3, 0)).getUTCDate()),
     };
   }
   if (preset === "previous_month") return { preset, ...monthRange(year, month - 1) };
@@ -53,8 +56,8 @@ export function isGlobalPeriod(value: unknown): value is GlobalPeriod {
     candidate.preset && presets.includes(candidate.preset)
       && typeof candidate.start === "string"
       && typeof candidate.end === "string"
-      && (candidate.preset === "all" || /^\d{4}-\d{2}-\d{2}$/.test(candidate.start))
-      && (candidate.preset === "all" || /^\d{4}-\d{2}-\d{2}$/.test(candidate.end))
+      && (candidate.preset === "all" || isIsoDate(candidate.start))
+      && (candidate.preset === "all" || (isIsoDate(candidate.end) && candidate.start <= candidate.end))
   );
 }
 

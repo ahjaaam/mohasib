@@ -192,12 +192,14 @@ export async function checkPeriodLocked(
     .select("is_locked, lock_type, lock_reason, locked_by_email")
     .eq("mois", mois)
     .eq("annee", annee)
-    .eq("is_locked", true);
+    .eq("is_locked", true)
+    .or("is_unlocked.is.null,is_unlocked.eq.false");
 
   if (dossierId) query = query.eq("dossier_id", dossierId);
-  else if (companyId) query = query.eq("company_id", companyId);
+  else if (companyId) query = query.eq("company_id", companyId).is("dossier_id", null);
 
-  const { data } = await query.maybeSingle();
+  const { data, error } = await query.maybeSingle();
+  if (error) throw new Error("Le verrouillage de la période ne peut pas être vérifié.");
   if (!data) return { locked: false };
 
   return {
