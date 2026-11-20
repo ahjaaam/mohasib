@@ -1,3 +1,4 @@
+import { isIsoDate } from "@/lib/chat-agent";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import {
@@ -15,7 +16,7 @@ import { requirePlanFeature } from "@/lib/api-plan";
 import { resolveAccountOwnerId } from "@/lib/account-owner";
 import { enforcePeriodLock } from "@/lib/period-check";
 import { computePurchaseAmounts } from "@/lib/purchase-booking";
-import { evaluateInvoiceControls } from "@/lib/invoice-controls";
+import { evaluateInvoiceControls, ocrTotalDifferenceCents } from "@/lib/invoice-controls";
 import { isValidAccountingAccountCode, type AccountingSettings } from "@/lib/accounting-settings";
 import { isInvoiceBookableStatus } from "@/lib/invoice-accounting-lifecycle";
 import { normalizeDocumentType } from "@/lib/document-classification";
@@ -71,13 +72,16 @@ export async function POST(req: NextRequest) {
       const { invoiceId, finalizeDraft } = body as { invoiceId: string; finalizeDraft?: boolean };
       let invoiceQuery = supabase
         .from("invoices")
-        .select("id, invoice_number, issue_date, status, total, subtotal, tax_amount, tax_rate, discount_type, discount_amount, items, clients(name)")
+        .select("id, invoice_number, issue_date, currency, invoice_type, status, total, subtotal, tax_amount, tax_rate, discount_type, discount_amount, items, clients(name)")
         .eq("id", invoiceId);
       invoiceQuery = dossierId ? invoiceQuery.eq("dossier_id", dossierId) : invoiceQuery.is("dossier_id", null);
       const { data: inv } = await invoiceQuery.single();
 
       if (!inv) return NextResponse.json({ error: "Facture introuvable" }, { status: 404 });
 
+      if ((inv.currency ?? "MAD").toUpperCase() !== "MAD" || (inv.invoice_type ?? "facture") !== "facture") {
+        return NextResponse.json({ error: "Seules les factures en MAD peuvent être comptabilisées." }, { status: 409 });
+      }
       const isDraftFinalization = inv.status === "draft" && finalizeDraft === true;
       if (!isDraftFinalization && !isInvoiceBookableStatus(inv.status)) {
         return NextResponse.json(
@@ -244,7 +248,7 @@ export async function POST(req: NextRequest) {
       }
       let transactionsQuery = supabase
         .from("transactions")
-        .select("id, date, description, amount, type, category, invoice_id, workflow_status, vat_status, counterpart_account, tax_amount")
+        .select("id, date, description, amount, type, currency, category, invoice_id, workflow_status, vat_status, counterpart_account, tax_amount")
         .in("id", transactionIds);
       transactionsQuery = dossierId ? transactionsQuery.eq("dossier_id", dossierId) : transactionsQuery.is("dossier_id", null);
       const { data: txs, error: transactionsError } = await transactionsQuery;
@@ -253,6 +257,9 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Une ou plusieurs transactions sont introuvables." }, { status: 404 });
       }
 
+      if (txs?.some(tx => (tx.currency ?? "MAD").toUpperCase() !== "MAD")) {
+        return NextResponse.json({ error: "Seuls les mouvements en MAD peuvent être comptabilisés." }, { status: 409 });
+      }
       for (const tx of (txs ?? [])) {
         if (tx.workflow_status !== "reviewed") {
           return NextResponse.json({ error: `La transaction ${tx.id} doit être vérifiée avant comptabilisation.` }, { status: 409 });
@@ -325,7 +332,7 @@ export async function POST(req: NextRequest) {
 
     // ── Purchase booking ──────────────────────────────────────────────────────
     if (type === "purchase") {
-      const { receiptId, confirmedOcr } = body as { receiptId: string; confirmedOcr?: Record<string, unknown> };
+      const { receiptId, confirmedOcr, roundingWarningApproved } = body as { receiptId: string; confirmedOcr?: Record<string, unknown>; roundingWarningApproved?: boolean };
       if (!receiptId || !confirmedOcr || Array.isArray(confirmedOcr) || typeof confirmedOcr !== "object") {
         return NextResponse.json({ error: "Confirmation et données vérifiées requises" }, { status: 400 });
       }
@@ -376,9 +383,22 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Anomalie bloquante", message: checks.filter(check => check.severity === "critical").map(check => check.message).join(" ") }, { status: 409 });
       }
 
+      if (ocrTotalDifferenceCents(confirmedOcr) || (
+        ocrTotalDifferenceCents(receipt.ocr_data) === 1 && roundingWarningApproved !== true
+      )) {
+        return NextResponse.json({ error: "Vérifiez l’écart d’arrondi et confirmez des montants équilibrés." }, { status: 409 });
+      }
+      if (roundingWarningApproved === true) confirmedOcr.rounding_warning_approved = true;
+
       const ocr = confirmedOcr;
       const { totalTtc, totalHt, tvaAmount, discountAmount, commercialDiscountAmount, settlementDiscountAmount } = computePurchaseAmounts(ocr);
-      const date     = ocr.date ?? receipt.created_at?.split("T")[0] ?? new Date().toISOString().split("T")[0];
+      const date = ocr.date;
+      if (typeof date !== "string" || !isIsoDate(date)) {
+        return NextResponse.json({ error: "Vérifiez la date du document avant sa comptabilisation." }, { status: 400 });
+      }
+      if (typeof ocr.currency === "string" && ocr.currency.toUpperCase() !== "MAD") {
+        return NextResponse.json({ error: "Le document doit être en MAD." }, { status: 409 });
+      }
       const confirmedExpenseAccount = typeof ocr.compte === "string" && ocr.compte ? ocr.compte : null;
       if (totalTtc <= 0 || totalHt <= 0 || !Number.isFinite(Number(ocr.amount_ht))) {
         return NextResponse.json({ error: "Montant de la note de frais invalide" }, { status: 400 });
@@ -446,7 +466,7 @@ export async function POST(req: NextRequest) {
       const { invoiceId, finalizeDraft } = body as { invoiceId: string; finalizeDraft?: boolean };
       let avoirQuery = supabase
         .from("invoices")
-        .select("id, invoice_number, invoice_type, status, issue_date, total, subtotal, tax_amount, tax_rate, items, clients(name)")
+        .select("id, invoice_number, invoice_type, currency, status, issue_date, total, subtotal, tax_amount, tax_rate, items, clients(name)")
         .eq("id", invoiceId);
       avoirQuery = dossierId ? avoirQuery.eq("dossier_id", dossierId) : avoirQuery.is("dossier_id", null);
       const { data: inv } = await avoirQuery.single();
@@ -464,6 +484,9 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "credit_note_cancelled", message: "Un avoir annulé ne peut pas être comptabilisé." }, { status: 409 });
       }
 
+      if ((inv.currency ?? "MAD").toUpperCase() !== "MAD") {
+        return NextResponse.json({ error: "L’avoir doit être en MAD." }, { status: 409 });
+      }
       const creditMonth = Number(String(inv.issue_date).slice(5, 7));
       const creditYear = Number(String(inv.issue_date).slice(0, 4));
       const locked = await enforcePeriodLock(creditMonth, creditYear, companyId, dossierId ?? null);

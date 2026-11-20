@@ -55,6 +55,7 @@ async function buildInput(inv: any, company: any) {
     input: {
       invoice: {
         invoice_number: inv.invoice_number,
+        currency: inv.currency,
         invoice_type: (inv as any).invoice_type ?? "facture",
         avoir_reason: (inv as any).avoir_reason ?? null,
         devis_objet: (inv as any).devis_objet ?? null,

@@ -35,6 +35,7 @@ function fmtDate(d: string): string {
   });
 }
 
+    currency?: string | null;
 export interface GeneratePDFInput {
   invoice: {
     invoice_number: string;
@@ -103,6 +104,11 @@ export interface GeneratePDFInput {
   } | null;
   generatedAt: string;
 }
+  const currency = invoice.currency?.toUpperCase() || "MAD";
+  const digits = new Intl.NumberFormat("fr-MA", { style: "currency", currency }).resolvedOptions().maximumFractionDigits;
+  const fmtAmt = (n: number) => {
+    return n.toLocaleString("fr-MA", { minimumFractionDigits: digits, maximumFractionDigits: digits }) + " " + currency;
+  };
 
 export function generateInvoicePDF(data: GeneratePDFInput): ArrayBuffer {
   const { invoice, client, company } = data;
@@ -404,7 +410,7 @@ export function generateInvoicePDF(data: GeneratePDFInput): ArrayBuffer {
     doc.text(condLines, marginL, y + 9);
     y += 9 + condLines.length * 4 + 5;
   } else {
-    const payDelay = company?.invoice_payment_delay ?? "30 jours";
+    const payDelay = invoice.due_date ? `au plus tard le ${fmtDate(invoice.due_date)}` : `à ${company?.invoice_payment_delay ?? "30 jours"}`;
     const payMethod = invoice.payment_method ?? company?.invoice_payment_method ?? "Virement bancaire";
     const hasVisibleBankDetails = company?.show_rib !== false && Boolean(company?.rib || company?.bank_name);
     if (payDelay || payMethod || hasVisibleBankDetails) {
@@ -420,7 +426,7 @@ export function generateInvoicePDF(data: GeneratePDFInput): ArrayBuffer {
       doc.setFont("helvetica", "normal");
       doc.setFontSize(7.5);
       doc.setTextColor(...MUTED_RGB);
-      doc.text(`Paiement à ${payDelay}`, marginL, y + 9);
+      doc.text(`Paiement ${payDelay}`, marginL, y + 9);
       if (payMethod) doc.text(`Mode : ${payMethod}`, marginL, y + 13);
 
       if (hasVisibleBankDetails) {

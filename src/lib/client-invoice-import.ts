@@ -1,3 +1,4 @@
+import { isIsoDate } from "./chat-agent";
 import Anthropic from "@anthropic-ai/sdk";
 import JSZip from "jszip";
 import * as XLSX from "xlsx";
@@ -49,9 +50,9 @@ function nullableText(value: unknown) {
 function isoDate(value: unknown) {
   if (typeof value !== "string") return null;
   const text = value.trim();
-  if (/^\d{4}-\d{2}-\d{2}$/.test(text)) return text;
   const dmy = text.match(/^(\d{1,2})[\/.\-](\d{1,2})[\/.\-](\d{4})$/);
-  return dmy ? `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}` : null;
+  const normalized = dmy ? `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}` : text;
+  return isIsoDate(normalized) ? normalized : null;
 }
 
 export function normalizeClientInvoiceExtraction(raw: Record<string, unknown>): ImportedClientInvoiceData {

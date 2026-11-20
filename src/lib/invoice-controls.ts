@@ -47,8 +47,18 @@ function normalize(value: unknown) {
 }
 
 function finite(value: unknown): number | null {
+  if (value == null || value === "") return null;
   const parsed = Number(value);
   return Number.isFinite(parsed) ? Math.abs(parsed) : null;
+}
+
+export function ocrTotalDifferenceCents(data: InvoiceControlData) {
+  const ttc = finite(data.amount_ttc ?? data.amount);
+  const ht = finite(data.amount_ht);
+  const tva = finite(data.tva_amount);
+  const discount = finite(data.discount_amount) ?? 0;
+  if (ttc === null || ht === null || tva === null) return null;
+  return Math.abs(Math.round(ht * 100) + Math.round(tva * 100) - Math.round(discount * 100) - Math.round(ttc * 100));
 }
 
 function supplierName(data: InvoiceControlData) {
@@ -77,9 +87,6 @@ export function evaluateInvoiceControls(
   const reference = invoiceReference(current);
   const amount = finite(current.amount_ttc ?? current.amount);
   const rate = finite(current.tva_rate);
-  const tax = finite(current.tva_amount);
-  const untaxed = finite(current.amount_ht);
-  const discount = finite(current.discount_amount) ?? 0;
 
   if (unsupportedDocumentType || outgoingInvoice) {
     checks.push({
@@ -132,16 +139,21 @@ export function evaluateInvoiceControls(
       message: `${rate}% ne correspond pas aux taux marocains pris en charge (0, 7, 10, 14 ou 20%).`,
     });
   }
-  if (amount != null && untaxed != null && tax != null) {
-    const difference = Math.abs(untaxed + tax - discount - amount);
-    if (difference > 1) {
+  const difference = ocrTotalDifferenceCents(current);
+  if (difference) {
+    if (difference === 1) {
+      checks.push({
+        code: "tva_rounding_review",
+        severity: "warning",
+        title: "Écart OCR de 0,01 MAD",
+        message: "Vérifiez le centime d’écart sur le document et confirmez les montants exacts avant comptabilisation.",
+      });
+    } else {
       checks.push({
         code: "tva_total_mismatch",
         severity: "critical",
         title: "Totaux incohérents",
-        message: discount > 0
-          ? `HT + TVA - remise diffère du TTC net de ${difference.toLocaleString("fr-MA", { maximumFractionDigits: 2 })} MAD.`
-          : `HT + TVA diffère du TTC de ${difference.toLocaleString("fr-MA", { maximumFractionDigits: 2 })} MAD.`,
+        message: `HT + TVA après réduction diffère du TTC net de ${(difference / 100).toLocaleString("fr-MA", { maximumFractionDigits: 2 })} MAD.`,
       });
     }
   }
