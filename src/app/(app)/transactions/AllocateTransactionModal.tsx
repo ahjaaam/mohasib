@@ -4,6 +4,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import { CheckCircle2, ExternalLink, Link2, Loader2, X } from "lucide-react";
 import type { Transaction } from "@/types";
+import { paymentRequestIdFor } from "@/lib/invoice-payment-client";
 
 type Candidate = {
   document_type: "client_invoice" | "supplier_document";
@@ -120,10 +121,13 @@ export default function AllocateTransactionModal({
       .filter(candidate => candidate.amount > 0);
   }, [amounts, data]);
 
-  const selectedTotal = selected.reduce((sum, item) => sum + item.amount, 0);
-  const afterAllocation = Math.max((data?.remaining ?? 0) - selectedTotal, 0);
-  const invalid = selected.some(item => item.amount > item.remaining + 0.01)
-    || selectedTotal > (data?.remaining ?? 0) + 0.01;
+  const cents = (amount: number) => Math.round(amount * 100);
+  const totalCents = selected.reduce((sum, item) => sum + cents(item.amount), 0);
+  const remainingCents = cents(data?.remaining ?? 0);
+  const selectedTotal = totalCents / 100;
+  const afterAllocation = Math.max(remainingCents - totalCents, 0) / 100;
+  const invalid = selected.some(item => cents(item.amount) > cents(item.remaining))
+    || totalCents > remainingCents;
 
   function toggle(candidate: Candidate) {
     setAmounts(current => {
@@ -143,6 +147,8 @@ export default function AllocateTransactionModal({
     });
   }
 
+  const allocationAttempt = useRef<{ payload: string; id: string } | null>(null);
+
   async function save() {
     if (!data || selected.length === 0 || invalid) return;
     setSaving(true);
@@ -153,6 +159,7 @@ export default function AllocateTransactionModal({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           transaction_id: transaction.id,
+          request_id: paymentRequestIdFor(allocationAttempt, [transaction.id, JSON.stringify(selected)]),
           allocations: selected.map(item => ({
             document_type: item.document_type,
             document_id: item.document_id,
