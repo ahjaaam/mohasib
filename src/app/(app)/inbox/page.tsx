@@ -765,12 +765,21 @@ export default function InboxPage({
         setSaving((current) => { const next = new Set(current); next.delete(id); return next; });
         return;
       }
-      const bookingResponse = await fetch("/api/accounting/book", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ type: "purchase", receiptId: id, dossierId, confirmedOcr }),
-      });
-      const bookingResult = await bookingResponse.json().catch(() => ({}));
+      const book = async (evidenceOverrideReason?: string) => {
+        const response = await fetch("/api/accounting/book", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ type: "purchase", receiptId: id, dossierId, confirmedOcr, evidenceOverrideReason }),
+        });
+        return { response, result: await response.json().catch(() => ({})) };
+      };
+      let { response: bookingResponse, result: bookingResult } = await book();
+      if (!bookingResponse.ok && bookingResult.overrideRequired) {
+        const reason = window.prompt(bookingResult.error);
+        if (reason && reason.trim().length >= 5 && reason.trim().length <= 500) {
+          ({ response: bookingResponse, result: bookingResult } = await book(reason));
+        }
+      }
       if (!bookingResponse.ok) {
         toast.error(
           bookingResult.message

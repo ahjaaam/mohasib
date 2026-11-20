@@ -6,6 +6,7 @@ import { createClient } from "@/lib/supabase/client";
 import { cgncAccounts } from "@/lib/cgnc-accounts";
 import {
   ACCOUNTING_SETTING_CLASSES,
+  isOcrTolerance,
   isValidAccountingAccountCode,
   normalizeAccountingSettings,
   ROUNDING_ACCOUNT_CLASSES,
@@ -69,12 +70,13 @@ export default function AccountingEntriesTab({ target, targetId, initialSettings
   const [saving, setSaving] = useState(false);
 
   async function save() {
+    const invalidTolerance = settings.ocrToleranceCentimes !== undefined && !isOcrTolerance(settings.ocrToleranceCentimes);
     const invalidFixed = FIELDS.some(field => !isValidAccountingAccountCode(settings[field.key], ACCOUNTING_SETTING_CLASSES[field.key]));
     const invalidRevenue = Object.values(settings.revenueCategoryAccounts).some(account => !isValidAccountingAccountCode(account, [7]));
     const invalidExpenses = Object.values(settings.expenseCategoryAccounts).some(account => !isValidAccountingAccountCode(account, [2, 6]));
     const invalidRounding = [settings.roundingDebitAccount, settings.roundingCreditAccount].some(account =>
       account && !isValidAccountingAccountCode(account, ROUNDING_ACCOUNT_CLASSES));
-    if (invalidFixed || invalidRounding || invalidRevenue || invalidExpenses) {
+    if (invalidTolerance || invalidFixed || invalidRounding || invalidRevenue || invalidExpenses) {
       toast.error("Corrigez les numéros de compte signalés avant d’enregistrer.");
       return;
     }
@@ -154,6 +156,12 @@ export default function AccountingEntriesTab({ target, targetId, initialSettings
                   ariaLabel={label} optional onChange={value => setSettings(current => ({ ...current, [key]: value }))} />
               </label>
             ))}
+            <label className="flex flex-col gap-1.5">
+              <span className="text-[11px] font-medium">Tolérance d’extraction OCR (centimes)</span>
+              <input className="input" type="number" min={0} max={100} step={1} value={settings.ocrToleranceCentimes ?? 1}
+                onChange={event => setSettings(current => ({ ...current, ocrToleranceCentimes: event.target.valueAsNumber }))} />
+              <span className="text-[10.5px]">Les montants comptabilisés doivent toujours s’équilibrer au centime.</span>
+            </label>
 
       <section>
         <div className="mb-3 px-1">
