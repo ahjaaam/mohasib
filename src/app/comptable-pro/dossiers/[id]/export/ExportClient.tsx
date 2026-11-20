@@ -1,5 +1,7 @@
 "use client";
 
+import { journalBalanceRows } from "@/lib/finance/journal";
+
 import { useEffect, useMemo, useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { translateError } from "@/lib/errors";
@@ -180,16 +182,8 @@ export default function ExportClient({ dossier, companyId }: Props) {
       }
       if (selected.has("balance-xlsx")) {
         setProgress("Balance Comptable (Excel)");
-        const balance = new Map<string, { debit: number; credit: number }>();
-        for (const entry of entries) {
-          const current = balance.get(entry.compte) ?? { debit: 0, credit: 0 };
-          current.debit += Math.round(Number(entry.debit ?? 0) * 100);
-          current.credit += Math.round(Number(entry.credit ?? 0) * 100);
-          balance.set(entry.compte, current);
-        }
         addSheet(`05_Balance_Comptable_${safePeriod}.xlsx`, "Balance", `BALANCE COMPTABLE — ${periodLabel}`,
-          ["Compte", "Total débit", "Total crédit", "Solde"], [...balance].map(([account, value]) =>
-            [account, value.debit / 100, value.credit / 100, (value.debit - value.credit) / 100]));
+          ["Compte", "Total débit", "Total crédit", "Solde"], journalBalanceRows(entries).map(row => [...row]));
       }
 
       if (selected.has("payment-deadlines-xlsx")) {

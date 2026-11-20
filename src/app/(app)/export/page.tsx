@@ -1,5 +1,8 @@
 "use client";
 
+import { journalBalanceRows, summarizeJournal } from "@/lib/finance/journal";
+import { centimesNumber } from "@/lib/finance/money";
+
 import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useAccountOwnerId } from "@/hooks/useAccountOwner";
@@ -311,8 +314,9 @@ export default function ExportPage() {
           entryAmount(entry.debit) ? `${fmt(entryAmount(entry.debit))} MAD` : "",
           entryAmount(entry.credit) ? `${fmt(entryAmount(entry.credit))} MAD` : "",
         ]);
-        const totalDebit = salesJournalEntries.reduce((sum, entry) => sum + entryAmount(entry.debit), 0);
-        const totalCredit = salesJournalEntries.reduce((sum, entry) => sum + entryAmount(entry.credit), 0);
+        const salesTotals = summarizeJournal(salesJournalEntries);
+        const totalDebit = centimesNumber(salesTotals.debit);
+        const totalCredit = centimesNumber(salesTotals.credit);
         autoTable(doc, {
           startY, head: [["Date", "N° pièce", "Compte", "Intitulé", "Libellé", "Débit", "Crédit"]],
           body,
@@ -393,29 +397,18 @@ export default function ExportPage() {
       // ── 5. Balance Comptable — Excel ─────────────────────────────────────────
       if (selectedDocuments.has("balance-xlsx")) {
         setCurrentStep(4);
-        const bal: Record<string, { name: string; debit: number; credit: number }> = {};
-        const add = (num: string, name: string, d: number, c: number) => {
-          if (!bal[num]) bal[num] = { name, debit: 0, credit: 0 };
-          bal[num].debit += d; bal[num].credit += c;
-        };
-        for (const entry of accountingEntries) add(
-          entry.compte,
-          entry.compte_label ?? entry.compte,
-          entryAmount(entry.debit),
-          entryAmount(entry.credit),
-        );
-        let tD = 0, tC = 0;
+        const labels = new Map(accountingEntries.map(entry => [entry.compte, entry.compte_label ?? entry.compte]));
+        const totals = summarizeJournal(accountingEntries);
         const rows: any[][] = [
           [profile?.company ?? "Mohasib", "", "", ""],
           [`BALANCE COMPTABLE — ${periodLabel}`, "", "", ""],
           [],
           ["N° Compte", "Intitulé", "Total Débit (MAD)", "Total Crédit (MAD)"],
         ];
-        for (const [num, b] of Object.entries(bal).sort(([a], [b]) => a.localeCompare(b))) {
-          rows.push([num, b.name, b.debit, b.credit]);
-          tD += b.debit; tC += b.credit;
+        for (const [account, debit, credit] of journalBalanceRows(accountingEntries).sort(([a], [b]) => a.localeCompare(b))) {
+          rows.push([account, labels.get(account), debit, credit]);
         }
-        rows.push([], ["", "TOTAL", tD, tC]);
+        rows.push([], ["", "TOTAL", centimesNumber(totals.debit), centimesNumber(totals.credit)]);
         const ws = XLSX.utils.aoa_to_sheet(rows);
         ws["!cols"] = [{ wch: 10 }, { wch: 32 }, { wch: 18 }, { wch: 18 }];
         const wb = XLSX.utils.book_new();
@@ -489,15 +482,10 @@ export default function ExportPage() {
         const doc = new jsPDF();
         addHeader(doc, "SYNTHÈSE FINANCIÈRE");
 
-        const tRevHT = accountingEntries.filter((entry) => entry.compte.startsWith("7"))
-          .reduce((sum, entry) => sum + entryAmount(entry.credit) - entryAmount(entry.debit), 0);
-        const tExpHT = accountingEntries.filter((entry) => entry.compte.startsWith("6"))
-          .reduce((sum, entry) => sum + entryAmount(entry.debit) - entryAmount(entry.credit), 0);
-        const tTVAcol = vatCalculation.tva_collectee_total;
-        const tTVAdéd = vatCalculation.deductions_total;
-        const tRevTTC = tRevHT + tTVAcol;
-        const tExpTTC = tExpHT + tTVAdéd;
-        const netHT    = tRevHT - tExpHT;
+        const totals = summarizeJournal(accountingEntries);
+        const tRevHT = centimesNumber(totals.revenue);
+        const tExpHT = centimesNumber(totals.expenses);
+        const netHT = centimesNumber(totals.revenue - totals.expenses);
 
         autoTable(doc, {
           startY: 55,
