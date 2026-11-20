@@ -5,6 +5,7 @@ export interface RecordInvoicePaymentInput {
   paymentMethod?: string | null;
   reference?: string | null;
   notes?: string | null;
+  requestId: string;
 }
 
 export interface RecordSupplierPaymentInput {
@@ -15,6 +16,18 @@ export interface RecordSupplierPaymentInput {
   reference?: string | null;
   notes?: string | null;
   requestId: string;
+}
+
+/** Keep the same identifier when a request fails before the response arrives. */
+export function paymentRequestIdFor(
+  attempt: { current: { payload: string; id: string } | null },
+  fields: readonly (string | number)[],
+) {
+  const payload = JSON.stringify(fields);
+  if (attempt.current?.payload !== payload) {
+    attempt.current = { payload, id: crypto.randomUUID() };
+  }
+  return attempt.current.id;
 }
 
 export async function recordInvoicePayment(input: RecordInvoicePaymentInput) {
@@ -29,13 +42,14 @@ export async function recordInvoicePayment(input: RecordInvoicePaymentInput) {
       reference: input.reference ?? null,
       notes: input.notes ?? null,
       payment_type: "encaissement",
+      request_id: input.requestId,
     }),
   });
   const result = await response.json().catch(() => ({}));
   if (!response.ok) {
     throw new Error(result.error || "Impossible d’enregistrer le paiement");
   }
-  return result;
+  return result as { collection?: { id: string; received: number; unallocatedCredit: number } };
 }
 
 export async function recordSupplierPayment(input: RecordSupplierPaymentInput) {

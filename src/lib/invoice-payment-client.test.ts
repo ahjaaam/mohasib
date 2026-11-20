@@ -15,6 +15,7 @@ describe("recordInvoicePayment", () => {
       invoiceId: "invoice-1",
       amount: 1_200,
       paymentDate: "2026-09-10",
+      requestId: "00000000-0000-4000-8000-000000000152",
       paymentMethod: "Virement",
       notes: "Solde",
     });
@@ -29,6 +30,7 @@ describe("recordInvoicePayment", () => {
         reference: null,
         notes: "Solde",
         payment_type: "encaissement",
+        request_id: "00000000-0000-4000-8000-000000000152",
       }),
     }));
   });
@@ -43,6 +45,7 @@ describe("recordInvoicePayment", () => {
       invoiceId: "invoice-1",
       amount: 100,
       paymentDate: "2026-09-10",
+      requestId: "00000000-0000-4000-8000-000000000152",
     })).rejects.toThrow("Période comptable verrouillée");
   });
 

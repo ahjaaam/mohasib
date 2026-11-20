@@ -25,8 +25,11 @@ export async function POST(req: NextRequest) {
       request_id,
     } = body;
 
-    if (!montant || Number(montant) <= 0) {
+    if (!/^\d{1,10}(?:\.\d{1,2})?$/.test(String(montant)) || Number(montant) <= 0) {
       return NextResponse.json({ error: "Montant invalide" }, { status: 400 });
+    }
+    if (typeof request_id !== "string" || !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(request_id)) {
+      return NextResponse.json({ error: "Identifiant de paiement requis" }, { status: 400 });
     }
     if (!date_paiement) {
       return NextResponse.json({ error: "Date de paiement requise" }, { status: 400 });
@@ -47,20 +50,6 @@ export async function POST(req: NextRequest) {
     if (invoice_id && !invoice) return NextResponse.json({ error: "Facture introuvable" }, { status: 404 });
     if (inbox_item_id && !receipt) return NextResponse.json({ error: "Document fournisseur introuvable" }, { status: 404 });
     const amount = Number(montant);
-    const currentInvoicePaid = invoice
-      ? Math.max(Number(invoice.montant_recu ?? 0), Number(invoice.montant_paye ?? 0))
-      : 0;
-    if (invoice && currentInvoicePaid + amount > Number(invoice.total) + 0.01) {
-      return NextResponse.json({ error: "Le paiement dépasse le solde de la facture" }, { status: 400 });
-    }
-    if (receipt) {
-      const paid = Number(receipt.ocr_data?.montant_paye ?? 0);
-      const total = Math.abs(Number(receipt.ocr_data?.amount ?? 0));
-      if (total > 0 && paid + amount > total + 0.01) {
-        return NextResponse.json({ error: "Le paiement dépasse le solde fournisseur" }, { status: 400 });
-      }
-    }
-
     const dossierId = invoice?.dossier_id ?? receipt?.dossier_id ?? null;
     const permission = await authorizePermission("accounting", "create", { dossierId });
     if (permission.response) return permission.response;
@@ -69,18 +58,20 @@ export async function POST(req: NextRequest) {
       : await supabase.from("companies").select("id").eq("user_id", ownerId).single();
     const mois = Number(String(date_paiement).slice(5, 7));
     const annee = Number(String(date_paiement).slice(0, 4));
-    if (mois && annee) {
+    if (!invoice_id && mois && annee) {
       const locked = await enforcePeriodLock(mois, annee, company?.id ?? null, dossierId);
       if (locked) return locked;
     }
 
     let payment: Record<string, unknown> | null = null;
+    let collection: { id: string; received: number; unallocatedCredit: number } | undefined;
 
     // Client invoice settlement is one database transaction: evidence first,
     // then the derived paid amount and status.
     if (invoice_id) {
       if (invoice) {
-        const { data: recorded, error: paymentError } = await supabase.rpc("record_invoice_payment", {
+        const { data: recorded, error: paymentError } = await supabase.rpc("record_customer_collection", {
+          p_request_id: request_id,
           p_invoice_id: invoice_id,
           p_amount: amount,
           p_payment_date: date_paiement,
@@ -90,10 +81,11 @@ export async function POST(req: NextRequest) {
         });
         if (paymentError) {
           const paymentErrors: Record<string, string> = {
-            draft_invoice_must_be_finalized: "La facture doit être finalisée avant d’enregistrer un paiement",
-            cancelled_invoice_cannot_be_paid: "Une facture annulée ne peut pas être payée",
-            payment_exceeds_invoice_balance: "Le paiement dépasse le solde de la facture",
-            payment_requires_client_invoice: "Le paiement doit concerner une facture client",
+            payment_amount_invalid: "Montant invalide",
+            payment_date_invalid: "Date de paiement invalide",
+            payment_request_conflict: "Cette demande de paiement a déjà été utilisée",
+            payment_invoice_unavailable: "Cette facture client ne peut pas recevoir de paiement en MAD",
+            period_locked: "La période comptable est verrouillée",
           };
           const translated = Object.entries(paymentErrors).find(([code]) => paymentError.message.includes(code))?.[1];
           return NextResponse.json({ error: translated ?? paymentError.message }, { status: 400 });
@@ -101,23 +93,23 @@ export async function POST(req: NextRequest) {
 
         const result = (recorded ?? {}) as {
           payment?: Record<string, unknown>;
-          invoice?: { montant_recu?: number; montant_paye?: number; reste_a_payer?: number; status?: string };
+          collection_id: string;
+          received: number;
+          unallocated_credit: number;
+          replayed?: boolean;
+          invoice: { montant_recu: number; montant_paye: number; reste_a_payer: number; status: string };
         };
         payment = result.payment ?? null;
-        const newMontantRecu = Number(result.invoice?.montant_recu ?? currentInvoicePaid + amount);
-        const nextStatus = result.invoice?.status
-          ?? (newMontantRecu >= Number(invoice.total) - 0.01 ? "paid" : "partiellement_payee");
-        const isPaid = nextStatus === "paid";
+        collection = { id: result.collection_id, received: result.received, unallocatedCredit: result.unallocated_credit };
+        if (result.replayed) return NextResponse.json({ success: true, payment, collection });
 
         const updatedInvoice = {
           ...invoice,
-          montant_recu: newMontantRecu,
-          montant_paye: Number(result.invoice?.montant_paye ?? newMontantRecu),
-          reste_a_payer: Number(result.invoice?.reste_a_payer ?? Math.max(Number(invoice.total) - newMontantRecu, 0)),
-          status: nextStatus,
+          ...result.invoice,
           payment_method: mode_paiement ?? null,
           payment_reference: reference ?? null,
         };
+        const isPaid = result.invoice.status === "paid";
         await createVersion(
           "invoice",
           invoice_id,
@@ -162,9 +154,6 @@ export async function POST(req: NextRequest) {
     // recheck the confirmed balance, insert evidence, and update the summary.
     if (inbox_item_id) {
       if (receipt) {
-        const normalizedRequestId = typeof request_id === "string" && request_id
-          ? request_id
-          : crypto.randomUUID();
         const { data: recorded, error: paymentError } = await supabase.rpc("record_supplier_payment", {
           p_receipt_id: inbox_item_id,
           p_amount: amount,
@@ -172,7 +161,7 @@ export async function POST(req: NextRequest) {
           p_payment_method: mode_paiement ?? null,
           p_reference: reference ?? null,
           p_notes: notes ?? null,
-          p_request_id: normalizedRequestId,
+          p_request_id: request_id,
         });
         if (paymentError) {
           const paymentErrors: Record<string, string> = {
@@ -191,8 +180,10 @@ export async function POST(req: NextRequest) {
         const result = (recorded ?? {}) as {
           payment?: Record<string, unknown>;
           receipt?: { montant_paye?: number; payment_status?: string };
+          replayed?: boolean;
         };
         payment = result.payment ?? null;
+        if (result.replayed) return NextResponse.json({ success: true, payment });
         const newPaid = Number(result.receipt?.montant_paye ?? 0);
         const isPaid = result.receipt?.payment_status === "paid";
 
@@ -230,7 +221,7 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    return NextResponse.json({ success: true, payment });
+    return NextResponse.json({ success: true, payment, collection });
   } catch (err: any) {
     console.error("[invoice-payments POST]", err);
     return NextResponse.json({ error: err.message ?? String(err) }, { status: 500 });
