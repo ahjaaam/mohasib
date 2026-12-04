@@ -1,5 +1,7 @@
 "use client";
 
+import DocumentStatusBadge from "@/components/DocumentStatusBadge";
+
 import Link from "next/link";
 import { ArrowRight, ArrowUpRight } from "lucide-react";
 import RevenueExpenseChart, { type FinanceChartPoint } from "@/app/(app)/dashboard/RevenueExpenseChart";
@@ -10,20 +12,12 @@ function fmt(n: number) {
   return n.toLocaleString("fr-MA") + " MAD";
 }
 
-const STATUS_BADGE: Record<string, [string, string, string]> = {
-  paid:                ["#D1FAE5", "#065F46",  "Payée"],
-  sent:                ["#EFF6FF", "#1D4ED8",  "En attente"],
-  overdue:             ["#FEE2E2", "#991B1B",  "En retard"],
-  draft:               ["#F3F4F6", "#6B7280",  "Brouillon"],
-  cancelled:           ["#F3F4F6", "#6B7280",  "Annulée"],
-  partiellement_payee: ["#FEF3C7", "#92400E",  "Partiel"],
-};
 
 function SectionLabel({ children, action }: { children: React.ReactNode; action?: React.ReactNode }) {
   return (
     <div className="mb-3 flex h-[18px] items-center justify-between gap-3">
       <div className="flex items-center gap-2">
-        <div className="h-4 w-[3px] flex-shrink-0 rounded-full bg-[#C8924A]" />
+        <div className="h-4 w-[3px] flex-shrink-0 rounded-full bg-gold" />
         <span className="text-[11px] font-semibold uppercase tracking-[1px] text-[#6B7280]">{children}</span>
       </div>
       {action}
@@ -32,6 +26,7 @@ function SectionLabel({ children, action }: { children: React.ReactNode; action?
 }
 
 interface Props {
+  receivables: import("@/lib/customer-receivables").CustomerReceivablesResult;
   dossier: {
     id: string;
     raison_sociale: string;
@@ -63,33 +58,27 @@ interface Props {
   }>;
   chartData: FinanceChartPoint[];
   periodLabel: string;
+  revenue: { billed: number; revenue: number; drift: number; documents: number; ledgerRows: number; foreignDocuments: number; asOf: string } | null;
+  referenceDate: string;
   firstName: string;
   isClientPortal?: boolean;
 }
 
-export default function DossierDashboard({ dossier, invoices, transactions, chartData, periodLabel, firstName, isClientPortal = false }: Props) {
+export default function DossierDashboard({ dossier, invoices, receivables: receivablesResult, transactions, chartData, periodLabel, referenceDate, firstName, revenue }: Props) {
   const base = `/comptable-pro/dossiers/${dossier.id}`;
-  const activeInvoices = invoices.filter(i => i.status !== "draft");
   const expenseTx = transactions.filter(t => t.type === "expense" || Number(t.amount) < 0);
 
-  const now = new Date();
-  const revenue = transactions
-    .filter(t => t.type === "income")
-    .reduce((s, t) => s + Number(t.amount), 0);
-
-  const pendingInvs = activeInvoices.filter(i => ["sent", "overdue"].includes(i.status));
-  const pendingTotal = pendingInvs.reduce((s, i) => s + Number(i.total), 0);
-  const todayStr = now.toISOString().slice(0, 10);
-  const totalAEncaisser = pendingInvs.reduce((s, i) => s + Math.max(Number(i.total) - Number(i.montant_recu ?? 0), 0), 0);
-  const overdueCount = pendingInvs.filter(i => i.due_date && i.due_date < todayStr).length;
+  const receivables = receivablesResult.status === "ok" || receivablesResult.status === "empty" ? receivablesResult : null;
+  const pendingInvs = receivables?.invoices.filter(invoice => invoice.remaining > 0) ?? [];
+  const pendingTotal = receivables?.outstanding ?? 0;
+  const totalAEncaisser = receivables?.outstanding ?? 0;
+  const overdueCount = receivables?.overdue_count ?? 0;
 
   const charges = expenseTx.reduce((s, t) => s + Math.abs(Number(t.amount ?? 0)), 0);
   const txNet = transactions.reduce((s, t) => s + (t.type === "income" ? Number(t.amount) : -Math.abs(Number(t.amount))), 0);
   const tresorerie = txNet + Number(dossier.solde_banque_initial ?? 0) + Number(dossier.solde_caisse_initial ?? 0);
-  const tvaCollectee = activeInvoices.reduce((s, i) => s + Number(i.tax_amount ?? 0), 0);
   const fournisseursAPayer = charges + Number(dossier.dettes_fournisseurs_initiales ?? 0);
   const regimeTva = (dossier.regime_tva ?? "mensuel").toLowerCase();
-  const nextMonth = new Date(now.getFullYear(), now.getMonth() + 1, 20);
 
   return (
     <div>
@@ -111,8 +100,8 @@ export default function DossierDashboard({ dossier, invoices, transactions, char
             <Link data-permission="accounting:create" href={`${base}/transactions?action=expense`} className="qa-card">
               <span className="flex-shrink-0 text-[18px] leading-none" aria-hidden="true">💸</span>
               <div className="min-w-0 flex-1">
-                <div className="text-[13px] font-semibold leading-tight text-[#1A1A2E]">Enregistrer une dépense</div>
-                <div className="text-[11px] leading-snug text-[#6B7280]">Ajout rapide au journal</div>
+                <div className="text-[13px] font-semibold leading-tight text-[#1A1A2E]">Ajouter un mouvement</div>
+                <div className="text-[11px] leading-snug text-[#6B7280]">Saisie bancaire manuelle</div>
               </div>
               <ArrowUpRight size={13} className="flex-shrink-0 text-[#0C1526]" />
             </Link>
@@ -121,7 +110,7 @@ export default function DossierDashboard({ dossier, invoices, transactions, char
               <div className="min-w-0 flex-1">
                 <div className="text-[13px] font-semibold leading-tight text-[#1A1A2E]">Voir les factures</div>
                 <div className="text-[11px] leading-snug text-[#6B7280]">
-                  {pendingInvs.length > 0 ? `${pendingInvs.length} en attente de paiement` : "Toutes à jour"}
+                  {!receivables ? "Soldes indisponibles" : pendingInvs.length > 0 ? `${pendingInvs.length} en attente de paiement` : "Toutes à jour"}
                 </div>
               </div>
               <ArrowUpRight size={13} className="flex-shrink-0 text-[#0C1526]" />
@@ -138,11 +127,11 @@ export default function DossierDashboard({ dossier, invoices, transactions, char
         </div>
         <div className="flex flex-col">
           <SectionLabel action={(
-            <Link href={`${base}/tva`} className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#525866] transition-colors hover:text-[#1A1A2E]">
+            <Link href={`${base}/recouvrement`} className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#525866] transition-colors hover:text-[#1A1A2E]">
               <span className="underline underline-offset-4">Voir tout</span> <ArrowRight size={12} />
             </Link>
           )}>Prochaines échéances</SectionLabel>
-          <DashboardNews deadlines={null} tvaRegime={dossier.regime_tva} tvaAssujetti={true} />
+          <DashboardNews deadlines={null} referenceDate={referenceDate} tvaRegime={dossier.regime_tva} tvaAssujetti={true} />
         </div>
       </div>
 
@@ -152,32 +141,30 @@ export default function DossierDashboard({ dossier, invoices, transactions, char
           <SectionLabel>Vue d&apos;ensemble</SectionLabel>
           <div className="grid grid-cols-1 grid-rows-4 gap-2.5 sm:h-[210px] sm:grid-cols-2 sm:grid-rows-2">
           <div className="kpi flex min-w-0 flex-col justify-center" style={{ padding: "10px 14px" }}>
-            <div className="kpi-label">Chiffre d&apos;affaires</div>
-            <div className="kpi-value">{fmt(revenue)}</div>
+            <div className="kpi-label">Facturation nette HT</div>
+            <div className="kpi-value">{revenue ? fmt(revenue.billed) : "—"}</div>
             <div className="truncate text-[11px] text-[#6B7280]" title={periodLabel}>{periodLabel}</div>
+            {revenue && (
+              <p className="text-muted-foreground">
+                Chiffre d’affaires comptable : {fmt(revenue.revenue)} · écart : {fmt(revenue.drift)}.
+                {" "}{revenue.documents} document(s) · {revenue.ledgerRows} écriture(s) · arrêté au {new Intl.DateTimeFormat("fr-MA", {
+                  dateStyle: "short", timeStyle: "short", timeZone: "Africa/Casablanca",
+                }).format(new Date(revenue.asOf))}
+              </p>
+            )}
           </div>
           <div className="kpi flex min-w-0 flex-col justify-center" style={{ padding: "10px 14px" }}>
             <div className="kpi-label">Factures en attente</div>
-            <div className="kpi-value">{pendingInvs.length}</div>
+            <div className="kpi-value">{receivables ? pendingInvs.length : "—"}</div>
             <div className="text-[11px] text-[#6B7280]">
-              {pendingInvs.length > 0 ? fmt(pendingTotal) : "Aucune en attente"}
+              {!receivables ? "Soldes indisponibles" : pendingInvs.length > 0 ? fmt(pendingTotal) : "Aucune en attente"}
             </div>
           </div>
-          {isClientPortal ? (
             <div className="kpi flex min-w-0 flex-col justify-center" style={{ padding: "10px 14px" }}>
               <div className="kpi-label">Trésorerie</div>
               <div className="kpi-value">{fmt(tresorerie)}</div>
               <div className="text-[11px] text-[#6B7280]">{transactions.length} transaction{transactions.length > 1 ? "s" : ""}</div>
             </div>
-          ) : (
-            <div className="kpi flex min-w-0 flex-col justify-center" style={{ padding: "10px 14px" }}>
-              <div className="kpi-label">TVA à déclarer</div>
-              <div className="kpi-value">{fmt(Math.round(tvaCollectee))}</div>
-              <div className="flex items-center gap-1.5 text-[11px] text-[#6B7280]">
-                Échéance <span className="tag tag-warn">20 {nextMonth.toLocaleDateString("fr-MA", { month: "short" })}</span>
-              </div>
-            </div>
-          )}
           <div className="kpi flex min-w-0 flex-col justify-center" style={{ padding: "10px 14px" }}>
             <div className="kpi-label">Fournisseurs à payer</div>
             <div className="kpi-value">{fmt(fournisseursAPayer)}</div>
@@ -192,8 +179,8 @@ export default function DossierDashboard({ dossier, invoices, transactions, char
             <Link href={`${base}/transactions`} className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#525866] transition-colors hover:text-[#1A1A2E]">
               <span className="underline underline-offset-4">Voir tout</span> <ArrowRight size={12} />
             </Link>
-          )}>Revenus et dépenses</SectionLabel>
-          <RevenueExpenseChart data={chartData} periodLabel={periodLabel} />
+          )}>Entrées et sorties bancaires</SectionLabel>
+          <RevenueExpenseChart data={chartData} periodLabel={periodLabel} incomingLabel="Entrées" outgoingLabel="Sorties" />
         </div>
       </div>
 
@@ -203,8 +190,8 @@ export default function DossierDashboard({ dossier, invoices, transactions, char
         <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-4 flex items-center gap-6 flex-wrap" style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
           <div className="flex-1 min-w-[160px]">
             <div className="text-[10.5px] font-semibold text-[#6B7280] uppercase tracking-[0.5px] mb-1">À encaisser</div>
-            <div className="text-[18px] font-bold text-[#1A1A2E]">{fmt(totalAEncaisser)}</div>
-            {overdueCount > 0 ? (
+            <div className="text-[18px] font-bold text-[#1A1A2E]">{receivables ? fmt(totalAEncaisser) : "Indisponible"}</div>
+            {!receivables ? <p role="status" className="mt-1 text-[11px] text-[#6B7280]">{"message" in receivablesResult ? receivablesResult.message : "Solde indisponible."}</p> : overdueCount > 0 ? (
               <div className="text-[11px] text-[#DC2626] mt-0.5 font-semibold flex items-center gap-1">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#DC2626] inline-block animate-pulse" />
                 {overdueCount} facture{overdueCount > 1 ? "s" : ""} en retard
@@ -212,6 +199,8 @@ export default function DossierDashboard({ dossier, invoices, transactions, char
             ) : (
               <div className="text-[11px] text-[#059669] mt-0.5">Aucun retard</div>
             )}
+            {receivables && <p className="mt-1 text-[11px] text-[#6B7280]">Solde actuel après règlements et avoirs liés, toutes dates d’émission.</p>}
+            {receivables?.warnings.length ? <p className="mt-1 text-[11px] text-amber-800">Des avoirs ou règlements sont à vérifier dans le suivi.</p> : null}
           </div>
           <div className="w-px h-10 bg-[rgba(0,0,0,0.08)] hidden md:block" />
           <div className="flex-1 min-w-[160px]">
@@ -220,7 +209,7 @@ export default function DossierDashboard({ dossier, invoices, transactions, char
             <div className="text-[11px] text-[#6B7280] mt-0.5">{expenseTx.length} dépense{expenseTx.length > 1 ? "s" : ""}</div>
           </div>
           <Link href={`${base}/transactions`} className="btn btn-gold flex-shrink-0 flex items-center gap-1.5">
-            Voir les transactions <ArrowRight size={12} />
+            Voir la banque <ArrowRight size={12} />
           </Link>
         </div>
       </div>
@@ -256,15 +245,7 @@ export default function DossierDashboard({ dossier, invoices, transactions, char
                     <td>{inv.clients?.name ?? "—"}</td>
                     <td className="font-semibold">{fmt(Number(inv.total))}</td>
                     <td>
-                      {(() => {
-                        const [bg, color, label] = STATUS_BADGE[inv.status] ?? ["#F3F4F6", "#6B7280", inv.status];
-                        return (
-                          <span className="inline-block px-2 py-0.5 text-[11px] font-semibold"
-                            style={{ backgroundColor: bg, color }}>
-                            {label}
-                          </span>
-                        );
-                      })()}
+                      <DocumentStatusBadge status={inv.status} />
                     </td>
                   </tr>
                 ))}
@@ -272,10 +253,10 @@ export default function DossierDashboard({ dossier, invoices, transactions, char
             </table>
           </div>
 
-          {/* Transactions */}
+          {/* Mouvements bancaires */}
           <div className="tbl">
             <div className="tbl-header">
-              <span className="tbl-title">Transactions</span>
+              <span className="tbl-title">Mouvements bancaires</span>
               <Link href={`${base}/transactions`} className="inline-flex items-center gap-1.5 text-[12px] font-semibold text-[#525866] transition-colors hover:text-[#1A1A2E]">
                 <span className="underline underline-offset-4">Voir tout</span> <ArrowRight size={12} />
               </Link>
@@ -290,7 +271,7 @@ export default function DossierDashboard({ dossier, invoices, transactions, char
               </thead>
               <tbody>
                 {transactions.length === 0 && (
-                  <tr><td colSpan={3} className="text-center py-6 text-[#6B7280] text-[12px]">Aucune transaction</td></tr>
+                  <tr><td colSpan={3} className="text-center py-6 text-[#6B7280] text-[12px]">Aucun mouvement bancaire</td></tr>
                 )}
                 {transactions.slice(0, 6).map((tx) => (
                   <tr key={tx.id}>

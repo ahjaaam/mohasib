@@ -1,6 +1,8 @@
+import { requiresIssuanceBeforeSharing } from "../../../../../lib/invoice-accounting-lifecycle";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { generateInvoicePDF } from "@/lib/pdf/generateInvoicePDF";
+import { activeManza, createManzaInvoiceLink, getManzaInvoice, manzaScope } from "@/lib/manza.server";
 import { Resend } from "resend";
 import { loadInvoiceLogo } from "@/lib/pdf/loadInvoiceLogo";
 import { checkRateLimit, getClientIp, tooManyRequests } from "@/lib/rate-limit";
@@ -15,6 +17,26 @@ const EMAIL_LIMIT = 10;
 const EMAIL_OPTS = { maxAttempts: EMAIL_LIMIT, windowMs: 60 * 60_000, blockMs: 60 * 60_000 };
 
 const resend = process.env.RESEND_API_KEY ? new Resend(process.env.RESEND_API_KEY) : null;
+
+function escapeHtml(value: string) {
+  return value.replaceAll("&", "&amp;").replaceAll('"', "&quot;").replaceAll("<", "&lt;").replaceAll(">", "&gt;");
+}
+
+async function invoicePaymentLink(invoiceId: string, dossierId: string | null) {
+  const scope = await manzaScope(dossierId);
+  const connection = await activeManza(scope);
+  if (connection?.mode !== "live") return null;
+  const current = await getManzaInvoice(scope, invoiceId);
+  if (current.mode !== "live" || current.remaining <= 0) return null;
+  const link = await createManzaInvoiceLink(scope, invoiceId, "live");
+  if (link.mode !== "live" || link.state !== "active" || !link.url) return null;
+  const verified = await getManzaInvoice(scope, invoiceId);
+  if (verified.mode !== "live" || verified.link?.id !== link.id ||
+    verified.link.state !== "active" || verified.link.balance_changed || !verified.link.url) {
+    throw new Error("Le solde ou le lien Manza a changé avant l’envoi.");
+  }
+  return verified.link.url;
+}
 
 function isValidEmail(value: string) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value);
@@ -51,6 +73,7 @@ export async function POST(
 
     const ownerId = await resolveAccountOwnerId(user.id);
     const payload = await req.json().catch(() => ({}));
+    const includeManzaLink = payload?.includeManzaLink === true;
     const requestedRecipient = typeof payload?.recipientEmail === "string"
       ? payload.recipientEmail.trim().toLowerCase()
       : "";
@@ -73,8 +96,14 @@ export async function POST(
     });
     if (permission.response) return permission.response;
 
+    if (requiresIssuanceBeforeSharing(inv.status, inv.invoice_type)) {
+      return NextResponse.json({ error: "Émettez et comptabilisez le document avant de l’envoyer." }, { status: 409 });
+    }
+
     const client = inv.clients as any;
-    const recipientEmail = requestedRecipient || String(client?.email ?? "").trim().toLowerCase();
+    const isInvoice = getInvoiceDocumentLabel(inv.invoice_type) === "Facture";
+    const billingEmail = isInvoice ? client?.billing_email : null;
+    const recipientEmail = requestedRecipient || String(billingEmail ?? client?.email ?? "").trim().toLowerCase();
     if (!recipientEmail) {
       return NextResponse.json({
         error: "NO_EMAIL",
@@ -94,7 +123,7 @@ export async function POST(
       .eq("user_id", ownerId)
       .single();
     const { data: dossierPaymentSettings } = inv.dossier_id
-      ? await supabase.from("dossiers").select("invoice_payment_method").eq("id", inv.dossier_id).maybeSingle()
+      ? await supabase.from("dossiers").select("invoice_payment_method, bank_name, rib").eq("id", inv.dossier_id).maybeSingle()
       : { data: null };
 
     // Build PDF with a normalized raster logo supported by jsPDF.
@@ -107,6 +136,7 @@ export async function POST(
     const pdfInput = {
       invoice: {
         invoice_number: inv.invoice_number,
+        currency: inv.currency,
         invoice_type: inv.invoice_type ?? "facture",
         avoir_reason: inv.avoir_reason ?? null,
         devis_objet: inv.devis_objet ?? null,
@@ -130,6 +160,7 @@ export async function POST(
       client,
       company: company ? {
         ...company,
+        ...(inv.dossier_id ? { bank_name: dossierPaymentSettings?.bank_name, rib: dossierPaymentSettings?.rib } : {}),
         invoice_payment_method: dossierPaymentSettings?.invoice_payment_method ?? company.invoice_payment_method,
         ...logo,
       } : null,
@@ -140,14 +171,29 @@ export async function POST(
     const pdfBuffer = Buffer.from(pdfArrayBuffer);
 
     const companyName = company?.raison_sociale ?? "Mohasib";
-    const clientName = client.name ?? "Client";
+    const clientName = client?.name ?? "Client";
     const documentLabel = getInvoiceDocumentLabel(inv.invoice_type);
     const filename = getInvoiceDocumentFilename(inv.invoice_type, inv.invoice_number, clientName);
 
     const ttc = fmtAmount(Number(inv.total));
     const dueDate = inv.due_date ? fmtDate(inv.due_date) : null;
 
-    const isInvoice = documentLabel === "Facture";
+    let paymentLink: string | null = null;
+    if (includeManzaLink) {
+      if (isInvoice && inv.currency === "MAD" && ["sent", "overdue", "partiellement_payee"].includes(inv.status)) {
+        try {
+          paymentLink = await invoicePaymentLink(id, inv.dossier_id ?? null);
+        } catch {
+          // The sender can retry or choose a standard email from the invoice.
+        }
+      }
+      if (!paymentLink) {
+        return NextResponse.json({
+          error: "MANZA_LINK_UNAVAILABLE",
+          message: "Le lien de paiement Manza est indisponible. Vérifiez le solde et le statut du lien, ou choisissez l’envoi standard.",
+        }, { status: 409 });
+      }
+    }
     let bodyHtml: string;
     if (company?.email_template) {
       const text = company.email_template
@@ -188,6 +234,7 @@ export async function POST(
 <head><meta charset="UTF-8" /></head>
 <body style="font-family: Arial, sans-serif; color: #1A1A2E; max-width: 600px; margin: 0 auto; padding: 32px 24px;">
   ${bodyHtml}
+  ${paymentLink ? `<p><a href="${escapeHtml(paymentLink)}">Payer le solde en ligne</a></p>` : ""}
   <hr style="margin: 32px 0; border: none; border-top: 1px solid #E5E7EB;" />
   <p style="margin: 0; font-size: 11px; color: #9CA3AF;">
     ${documentLabel} généré${documentLabel === "Facture" ? "e" : ""} via <a href="https://mohasibai.com" style="color: #C8924A; text-decoration: none;">Mohasib AI</a> — mohasibai.com

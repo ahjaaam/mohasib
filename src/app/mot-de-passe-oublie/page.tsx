@@ -29,7 +29,7 @@ export default function ForgotPasswordPage() {
     setSent(true);
   }
 
-  return <main className="flex min-h-screen items-center justify-center bg-[#FAFAF6] p-8">
+  return <main className="flex min-h-screen items-center justify-center bg-[#FFFFFF] p-8">
     <div className="w-full max-w-sm">
       <Image src="/logo2.png" alt="Mohasib" width={140} height={42} className="mb-8 h-auto object-contain" />
       {sent ? <div className="text-center">

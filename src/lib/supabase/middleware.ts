@@ -1,5 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
+import { needsSocialOnboarding } from "@/lib/social-auth";
+import { ROUTES } from "@/lib/routes";
 
 function hostFromUrl(value: string | undefined, fallback: string) {
   try {
@@ -24,11 +26,15 @@ const marketingHosts = new Set([marketingHost, bareMarketingHost, `www.${bareMar
 const marketingRoutes = [
   "/",
   "/tarifs",
+  "/demo",
   "/solutions",
   "/automatisations",
   "/workflows",
   "/ressources",
-  "/centre-aide",
+  "/nouveautes",
+  "/integrations",
+  "/a-propos",
+  "/blog",
   "/cgu",
   "/confidentialite",
   "/en-attente",
@@ -72,6 +78,16 @@ export async function updateSession(request: NextRequest) {
   const isAppPublicRoute = matchesRoute(path, appPublicRoutes);
   const isSharedPublicRoute = matchesRoute(path, sharedPublicRoutes);
   const isPublic = isMarketingRoute || isAppPublicRoute || isSharedPublicRoute;
+
+  // Keep the pricing page source available while public pricing is paused.
+  if (matchesRoute(path, [ROUTES.TARIFS])) {
+    const url = request.nextUrl.clone();
+    const redirectToSubscription = isAppHost && !marketingHosts.has(appHost);
+    url.pathname = redirectToSubscription ? ROUTES.PARAMETRES : ROUTES.HOME;
+    url.search = redirectToSubscription ? "?tab=abonnement" : "";
+    if (isInvoicingHost) url.host = redirectToSubscription ? appHost : marketingHost;
+    return NextResponse.redirect(url);
+  }
 
   if (isInvoicingHost && (path === "/robots.txt" || path === "/sitemap.xml")) {
     const url = request.nextUrl.clone();
@@ -163,8 +179,7 @@ export async function updateSession(request: NextRequest) {
   if (user && isInvoicingHost && ["/devis", "/avoirs", "/articles"].includes(path)) {
     const url = request.nextUrl.clone();
     if (path === "/articles") {
-      url.pathname = "/parametres";
-      url.searchParams.set("tab", "articles");
+      url.pathname = "/stocks";
     } else {
       url.pathname = "/factures";
       url.searchParams.set("mode", path.slice(1));
@@ -208,7 +223,17 @@ export async function updateSession(request: NextRequest) {
     return NextResponse.redirect(url);
   }
 
-  const isAuthCallback = path === "/auth/callback" || path === "/auth/recuperation";
+  if (user && needsSocialOnboarding(user) && !isApiRoute && !isPublic
+    && !["/auth/callback", "/auth/complete", "/auth/recuperation", "/auth/erreur", "/auth/error"].includes(path)) {
+    const url = request.nextUrl.clone();
+    url.pathname = "/auth/complete";
+    url.search = "";
+    const response = NextResponse.redirect(url);
+    supabaseResponse.cookies.getAll().forEach(cookie => response.cookies.set(cookie));
+    return response;
+  }
+
+  const isAuthCallback = path === "/auth/callback" || path === "/auth/recuperation" || path === "/auth/complete";
   if (user && ((!isAuthCallback && isAuthPage) || path === "/connexion" || path === "/inscription")) {
     const url = request.nextUrl.clone();
     url.pathname = "/tableau-de-bord";

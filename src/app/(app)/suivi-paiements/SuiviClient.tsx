@@ -1,41 +1,23 @@
 "use client";
 
+import DocumentStatusBadge from "@/components/DocumentStatusBadge";
+
 import { useState, useMemo, useEffect, useRef } from "react";
+import { VStack } from "@astryxdesign/core/VStack";
+import { Grid } from "@astryxdesign/core/Grid";
 import toast from "react-hot-toast";
 import { useAccountOwnerId } from "@/hooks/useAccountOwner";
 import { useGlobalPeriod } from "@/hooks/useGlobalPeriod";
 import { createClient } from "@/lib/supabase/client";
-import {
-  TrendingUp, TrendingDown, AlertCircle, X, Loader2,
-  Send, Mail, ChevronDown, ChevronUp, CheckCircle,
-  Search,
-  Circle, MessageCircle,
-} from "lucide-react";
+import { TrendingUp, TrendingDown, AlertCircle, X, Loader2, Send, Mail, ChevronDown, ChevronUp, CheckCircle, Search, CalendarDays, MessageCircle } from "lucide-react";
 import SortableTh, { compareValues, nextSort, type SortDirection } from "@/components/SortableTh";
 import { paymentRequestIdFor, recordInvoicePayment, recordSupplierPayment } from "@/lib/invoice-payment-client";
+import { receivablesToday, type CustomerReceivable, type CustomerReceivablesResult } from "@/lib/customer-receivables";
 
 // ── Types ──────────────────────────────────────────────────────────────────────
 
-interface ClientInvoice {
-  id: string;
-  invoice_number: string;
-  invoice_type?: string;
-  issue_date: string;
-  due_date: string | null;
-  total: number;
-  montant_recu?: number;
-  montant_paye?: number;
-  status: string;
-  relance_count?: number;
-  last_relance_at?: string | null;
-  clients?: {
-    id: string;
-    name: string;
-    email: string | null;
-    phone: string | null;
-    whatsapp?: string | null;
-  } | null;
-}
+type ClientInvoice = CustomerReceivable;
+const EMPTY_CLIENT_INVOICES: ClientInvoice[] = [];
 
 interface SupplierItem {
   id: string;
@@ -76,9 +58,8 @@ function fmtDate(d: string | null) {
 
 function daysFromNow(dateStr: string | null): number | null {
   if (!dateStr) return null;
-  const due = new Date(dateStr + "T00:00:00");
-  const today = new Date();
-  today.setHours(0, 0, 0, 0);
+  const due = new Date(dateStr + "T00:00:00Z");
+  const today = new Date(`${receivablesToday()}T00:00:00Z`);
   return Math.round((due.getTime() - today.getTime()) / 86400000);
 }
 
@@ -95,7 +76,7 @@ function supplierName(item: SupplierItem) {
 }
 
 function clientPaid(invoice: ClientInvoice) {
-  return Math.max(Number(invoice.montant_recu ?? 0), Number(invoice.montant_paye ?? 0));
+  return invoice.received;
 }
 
 function supplierTotal(item: SupplierItem) {
@@ -112,8 +93,8 @@ function isSupplierPaid(item: SupplierItem) {
 
 // ── DaysCell ───────────────────────────────────────────────────────────────────
 
-function DaysCell({ dueDate, isPaid }: { dueDate: string | null; isPaid: boolean }) {
-  if (isPaid) return <span className="text-[#059669] font-medium text-[11.5px]">Payée</span>;
+function DaysCell({ dueDate, isPaid, settledLabel = "Payée" }: { dueDate: string | null; isPaid: boolean; settledLabel?: string }) {
+  if (isPaid) return <span className="text-[#059669] font-medium text-[11.5px]">{settledLabel}</span>;
   const d = daysFromNow(dueDate);
   if (d === null) return <span className="text-[#9CA3AF] text-[11.5px]">—</span>;
   if (d > 7) return <span className="text-[#9CA3AF] text-[11.5px]">Dans {d}j</span>;
@@ -125,19 +106,12 @@ function DaysCell({ dueDate, isPaid }: { dueDate: string | null; isPaid: boolean
 // ── StatusBadge ────────────────────────────────────────────────────────────────
 
 function StatusBadge({ status, dueDate }: { status: string; dueDate: string | null }) {
-  if (status === "paid") return <span className="text-[11.5px] font-medium text-[#059669]">Payée</span>;
-  if (status === "partiellement_payee") return <span className="inline-flex items-center gap-1 text-[11.5px] font-semibold text-[#D97706]"><Circle size={7} fill="currentColor" /> Partiel</span>;
-  const d = daysFromNow(dueDate);
-  if (d !== null && d < 0) {
-    return (
-      <span className="flex items-center gap-1 text-[11.5px] font-bold text-[#DC2626]">
-        <span className="w-1.5 h-1.5 rounded-full bg-[#DC2626] animate-pulse flex-shrink-0" />
-        En retard
-      </span>
-    );
-  }
-  if (d !== null && d <= 7) return <span className="text-[11.5px] font-semibold text-[#D97706]">Échéance proche</span>;
-  return <span className="inline-flex items-center gap-1 text-[11.5px] text-[#2563EB]"><Circle size={7} fill="currentColor" /> En attente</span>;
+  const days = daysFromNow(dueDate);
+  const displayStatus = status === "paid" || status === "partiellement_payee"
+    ? status
+    : days !== null && days < 0 ? "overdue"
+    : days !== null && days <= 7 ? "due_soon" : status;
+  return <DocumentStatusBadge status={displayStatus} label={status === "partiellement_payee" ? "Partiel" : undefined} />;
 }
 
 function PaymentProgress({ paid, total, gray = false }: { paid: number; total: number; gray?: boolean }) {
@@ -146,7 +120,7 @@ function PaymentProgress({ paid, total, gray = false }: { paid: number; total: n
     <div className="min-w-[118px]">
       <div className="font-medium text-[#059669] whitespace-nowrap">{fmt(paid)}</div>
       <div className="mt-1 h-1.5 w-full overflow-hidden bg-[#E5E7EB]" aria-label={`${Math.round(percent)} % payé`}>
-        <div className={`h-full ${gray ? "bg-[#9CA3AF]" : "bg-[#C8924A]"}`} style={{ width: `${percent}%` }} />
+        <div className={`h-full ${gray ? "bg-[#9CA3AF]" : "bg-gold"}`} style={{ width: `${percent}%` }} />
       </div>
     </div>
   );
@@ -194,44 +168,69 @@ function SubTabBar({
   const hasFilters = Boolean(search || dateFrom || dateTo);
 
   return (
-    <div className="mb-4 flex flex-col gap-2 border border-[#E6E5DF] bg-[#FAFAF7] px-3 py-2.5 xl:flex-row xl:items-center xl:justify-between">
-      <div className="flex flex-wrap items-center gap-2">
-        <div className="relative">
-          <Search size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#9CA3AF]" />
-          <input
-            type="text"
-            value={search}
-            onChange={(event) => onSearchChange(event.target.value)}
-            placeholder={searchPlaceholder}
-            className="h-8 w-[210px] border border-[rgba(0,0,0,0.10)] bg-white pl-8 pr-8 text-[11.5px] focus:border-[#9CA3AF] focus:outline-none"
-          />
-          {search && (
+    <div className="mb-4 flex flex-col gap-2.5 border-y border-black/[0.07] py-2.5 xl:flex-row xl:items-center">
+      <div className="relative min-w-0 flex-1 xl:max-w-[280px]">
+        <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8B929D]" />
+        <input
+          type="search"
+          autoComplete="off"
+          aria-label={searchPlaceholder}
+          value={search}
+          onChange={(event) => onSearchChange(event.target.value)}
+          onKeyDown={(event) => { if (event.key === "Escape") onSearchChange(""); }}
+          placeholder={searchPlaceholder}
+          className="h-9 w-full rounded-lg border border-transparent bg-[#F3F4F5] pl-9 pr-9 text-[11.5px] text-[#1A1A2E] placeholder:text-[#8B929D] hover:bg-[#ECEEF0] focus-visible:border-gold focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/20"
+        />
+        {search && (
+          <button type="button" onClick={() => onSearchChange("")} aria-label="Effacer la recherche" className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-[#8B929D] hover:bg-black/[0.05] hover:text-[#374151] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/30">
+            <X size={13} aria-hidden="true" />
+          </button>
+        )}
+      </div>
+
+      <div role="group" aria-label="Filtrer par statut" className="flex min-w-0 items-center gap-1 overflow-x-auto xl:flex-1">
+        {tabs.map(([key, label]) => {
+          const count = countFn(key);
+          const isActive = active === key;
+          return (
             <button
+              key={key}
               type="button"
-              onClick={() => onSearchChange("")}
-              aria-label="Effacer la recherche"
-              className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#9CA3AF] hover:text-[#6B7280]"
+              onClick={() => onSelect(key)}
+              aria-pressed={isActive}
+              className={`flex h-8 flex-shrink-0 items-center whitespace-nowrap rounded-full px-3 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/30 ${isActive ? "bg-[#20252D] text-white" : "text-[#626975] hover:bg-[#F1F2F4] hover:text-[#20252D]"}`}
             >
-              <X size={12} />
+              {label}
+              {key !== "all" && count > 0 && <span className={`ml-1.5 tabular-nums text-[9px] ${isActive ? "text-white/65" : "text-[#9298A3]"}`}>{count}</span>}
             </button>
-          )}
+          );
+        })}
+      </div>
+
+      <div className="flex flex-wrap items-center gap-1.5 xl:ml-auto xl:flex-nowrap">
+        <div className="inline-flex h-9 items-center rounded-lg border border-black/[0.09] bg-white px-2 shadow-[0_1px_1px_rgba(13,21,38,0.03)] focus-within:border-gold focus-within:ring-2 focus-within:ring-gold/20">
+          <CalendarDays size={13} aria-hidden="true" className="mr-1.5 flex-shrink-0 text-[#8B929D]" />
+          <input
+            type="date"
+            value={dateFrom}
+            onChange={(event) => onDateFromChange(event.target.value)}
+            onClick={(event) => event.currentTarget.showPicker?.()}
+            title="Échéance à partir du"
+            aria-label="Échéance à partir du"
+            className="invoice-date-input h-8 w-[88px] border-0 bg-transparent px-1 text-[10.5px] tabular-nums text-[#4B5563] focus-visible:outline-none"
+          />
+          <span aria-hidden="true" className="px-0.5 text-[11px] text-[#B1B6BE]">–</span>
+          <input
+            type="date"
+            value={dateTo}
+            onChange={(event) => onDateToChange(event.target.value)}
+            onClick={(event) => event.currentTarget.showPicker?.()}
+            title="Échéance jusqu'au"
+            aria-label="Échéance jusqu'au"
+            className="invoice-date-input h-8 w-[88px] border-0 bg-transparent px-1 text-[10.5px] tabular-nums text-[#4B5563] focus-visible:outline-none"
+          />
         </div>
-        <input
-          type="date"
-          value={dateFrom}
-          onChange={(event) => onDateFromChange(event.target.value)}
-          title="Échéance à partir du"
-          aria-label="Échéance à partir du"
-          className="h-8 w-[142px] border border-[rgba(0,0,0,0.10)] bg-white px-2.5 text-[11.5px] focus:border-[#9CA3AF] focus:outline-none"
-        />
-        <input
-          type="date"
-          value={dateTo}
-          onChange={(event) => onDateToChange(event.target.value)}
-          title="Échéance jusqu'au"
-          aria-label="Échéance jusqu'au"
-          className="h-8 w-[142px] border border-[rgba(0,0,0,0.10)] bg-white px-2.5 text-[11.5px] focus:border-[#9CA3AF] focus:outline-none"
-        />
+
         {hasFilters && (
           <button
             type="button"
@@ -240,42 +239,13 @@ function SubTabBar({
               onDateFromChange("");
               onDateToChange("");
             }}
-            className="btn btn-outline btn-sm h-8"
+            aria-label="Effacer tous les filtres"
+            title="Effacer les filtres"
+            className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-[#7B828D] hover:bg-[#F1F2F4] hover:text-[#20252D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/30"
           >
-            <X size={12} /> Effacer
+            <X size={14} aria-hidden="true" />
           </button>
         )}
-      </div>
-
-      <div className="overflow-x-auto">
-        <div className="flex min-w-max items-center gap-1.5">
-          {tabs.map(([key, label]) => {
-            const count = countFn(key);
-            const isActive = active === key;
-            return (
-              <button
-                key={key}
-                type="button"
-                onClick={() => onSelect(key)}
-                aria-pressed={isActive}
-                className={`flex h-8 flex-shrink-0 items-center whitespace-nowrap border px-3 text-[11.5px] font-medium transition-colors ${
-                  isActive
-                    ? "border-[#C9CACD] bg-[#F0F1F3] text-[#4B5563]"
-                    : "border-transparent text-[#374151] hover:border-[#DAD9D3] hover:bg-white hover:text-[#1A1A2E]"
-                }`}
-              >
-                {label}
-                {count > 0 && (
-                  <span className={`ml-2 flex h-[18px] min-w-[18px] items-center justify-center px-1 text-[9px] font-bold ${
-                    isActive ? "bg-[#737B88] text-white" : "bg-[#ECEEF1] text-[#858C98]"
-                  }`}>
-                    {count}
-                  </span>
-                )}
-              </button>
-            );
-          })}
-        </div>
       </div>
     </div>
   );
@@ -296,7 +266,7 @@ function PaidModal({
   const isClient = type === "client";
   const total = isClient ? Number(inv.total) : supplierTotal(item as SupplierItem);
   const alreadyPaid = isClient ? clientPaid(item as ClientInvoice) : supplierPaid(item as SupplierItem);
-  const solde = Math.max(total - alreadyPaid, 0);
+  const solde = isClient ? (item as ClientInvoice).remaining : Math.max(total - alreadyPaid, 0);
 
   const [date, setDate] = useState(new Date().toISOString().slice(0, 10));
   const [mode, setMode] = useState("Virement bancaire");
@@ -405,7 +375,7 @@ function PaidModal({
                     onClick={() => choosePaymentIntent(value)}
                     className={`h-9 rounded-lg border px-3 text-[11.5px] font-semibold transition-colors ${
                       paymentIntent === value
-                        ? "border-[#C8924A] bg-[#FAF3EA] text-[#8A5E25]"
+                        ? "border-gold bg-[#FAF3EA] text-[#8A5E25]"
                         : "border-[#D7DADF] bg-white text-[#6B7280] hover:bg-[#F3F4F6]"
                     }`}
                   >
@@ -466,7 +436,7 @@ function PaidModal({
         </div>
         <div className="px-5 pb-5 flex gap-2">
           <button onClick={onClose} className="btn btn-outline flex-1">Annuler</button>
-          <button onClick={submit} disabled={saving || montantNum <= 0 || montantNum > solde + 0.01 || partialAmountInvalid} className="btn btn-gold flex-1">
+          <button onClick={submit} disabled={saving || montantNum <= 0 || (!isClient && montantNum > solde) || partialAmountInvalid} className="btn btn-gold flex-1">
             {saving
               ? <Loader2 size={13} className="animate-spin" />
               : <><CheckCircle size={13} /> {paymentIntent === "partial" ? "Enregistrer le partiel" : "Confirmer"}</>}
@@ -493,14 +463,14 @@ function RelanceModal({
 
   const clientName = invoice.clients?.name ?? "Client";
   const num = invoice.invoice_number;
-  const ttc = fmt(Number(invoice.total));
+  const ttc = fmt(invoice.remaining);
   const dueStr = invoice.due_date ? fmtDate(invoice.due_date) : "—";
   const company = companyName ?? "";
 
   const messages = [
-    `Bonjour ${clientName},\n\nJ'espère que vous allez bien.\nJe me permets de vous rappeler que la facture *${num}* d'un montant de *${ttc}* est arrivée à échéance le *${dueStr}*.\n\nPourriez-vous nous indiquer la date de règlement prévue ?\n\nMerci d'avance,\n${company}`,
-    `Bonjour ${clientName},\n\nSauf erreur de notre part, la facture *${num}* d'un montant de *${ttc}* reste impayée depuis le *${dueStr}*.\n\nNous vous remercions de bien vouloir régulariser cette situation dans les meilleurs délais.\n\n${company}`,
-    `Bonjour ${clientName},\n\nMalgré nos relances précédentes, la facture *${num}* de *${ttc}* reste impayée.\n\nSans règlement sous 48h, nous serons contraints de prendre les mesures appropriées.\n\n${company}`,
+    `Bonjour ${clientName},\n\nJ'espère que vous allez bien.\nJe me permets de vous rappeler que la facture *${num}* dont le solde restant est de *${ttc}* est arrivée à échéance le *${dueStr}*.\n\nPourriez-vous nous indiquer la date de règlement prévue ?\n\nMerci d'avance,\n${company}`,
+    `Bonjour ${clientName},\n\nSauf erreur de notre part, la facture *${num}* dont le solde restant est présente un solde restant de *${ttc}* depuis le *${dueStr}*.\n\nNous vous remercions de bien vouloir régulariser cette situation dans les meilleurs délais.\n\n${company}`,
+    `Bonjour ${clientName},\n\nMalgré nos relances précédentes, la facture *${num}* présente un solde restant de *${ttc}*.\n\nSans règlement sous 48h, nous serons contraints de prendre les mesures appropriées.\n\n${company}`,
   ];
 
   const levelLabels = ["1ère relance", "2ème relance", "3ème relance"];
@@ -599,9 +569,9 @@ function AgingTable({ items, type }: { items: any[]; type: "client" | "supplier"
     let days: number | null;
 
     if (type === "client") {
-      if (item.status === "paid" || item.status === "draft") continue;
+      if ((item as ClientInvoice).settlement === "settled") continue;
       name = item.clients?.name ?? "Client inconnu";
-      solde = Number(item.total) - clientPaid(item);
+      solde = (item as ClientInvoice).remaining;
       days = daysFromNow(item.due_date);
     } else {
       name = supplierName(item);
@@ -613,7 +583,7 @@ function AgingTable({ items, type }: { items: any[]; type: "client" | "supplier"
     if (solde <= 0.01) continue;
     if (!groups[name]) groups[name] = { name, courant: 0, d30: 0, d60: 0, d90: 0, d90plus: 0 };
     const g = groups[name];
-    if (days === null || days > 0) g.courant += solde;
+    if (days === null || days >= 0) g.courant += solde;
     else if (days >= -30) g.d30 += solde;
     else if (days >= -60) g.d60 += solde;
     else if (days >= -90) g.d90 += solde;
@@ -624,7 +594,7 @@ function AgingTable({ items, type }: { items: any[]; type: "client" | "supplier"
   if (rows.length === 0) {
     return (
       <div className="text-center py-8 text-[12px] text-[#9CA3AF]">
-        Aucune créance à analyser
+        {type === "client" ? "Aucune créance client à analyser" : "Aucune dette fournisseur à analyser"}
       </div>
     );
   }
@@ -654,7 +624,7 @@ function AgingTable({ items, type }: { items: any[]; type: "client" | "supplier"
             {rows.map((row, i) => {
               const total = row.courant + row.d30 + row.d60 + row.d90 + row.d90plus;
               return (
-                <tr key={i} className="border-b border-[rgba(0,0,0,0.04)] hover:bg-[rgba(200,146,74,0.03)]">
+                <tr key={i} className="border-b border-[rgba(0,0,0,0.04)] hover:bg-gold/[0.03]">
                   <td className="px-3 py-2 font-medium text-[#1A1A2E]">{row.name}</td>
                   <ACell v={row.courant} />
                   <ACell v={row.d30} bg={row.d30 > 0 ? "#FFFBEB" : undefined} />
@@ -672,7 +642,7 @@ function AgingTable({ items, type }: { items: any[]; type: "client" | "supplier"
               {[totals.courant, totals.d30, totals.d60, totals.d90, totals.d90plus].map((v, i) => (
                 <td key={i} className="px-3 py-2 text-right font-bold text-[11.5px] text-[#1A1A2E]">{fmt(v)}</td>
               ))}
-              <td className="px-3 py-2 text-right font-bold text-[12px] text-[#C8924A]">
+              <td className="px-3 py-2 text-right font-bold text-[12px] text-gold">
                 {fmt(totals.courant + totals.d30 + totals.d60 + totals.d90 + totals.d90plus)}
               </td>
             </tr>
@@ -691,16 +661,17 @@ const CLIENT_SUBTABS: [SubTab, string][] = [
   ["overdue", "En retard"],
   ["week", "Cette semaine"],
   ["upcoming", "À venir"],
-  ["paid", "Payées"],
+  ["paid", "Soldées"],
 ];
 
 function ClientsSection({
-  invoices, filtered, subTab, setSubTab, countFn,
-  onPayment, onRelance, companyName,
-  agingOpen, setAgingOpen,
+  invoices, agingOpen, setAgingOpen, filtered, subTab, setSubTab, countFn,
+  onPayment, onRelance,
   search, setSearch, dateFrom, setDateFrom, dateTo, setDateTo,
 }: {
   invoices: ClientInvoice[];
+  agingOpen: boolean;
+  setAgingOpen: (value: boolean) => void;
   filtered: ClientInvoice[];
   subTab: SubTab;
   setSubTab: (t: SubTab) => void;
@@ -708,8 +679,6 @@ function ClientsSection({
   onPayment: (inv: ClientInvoice, intent: PaymentIntent) => void;
   onRelance: (inv: ClientInvoice) => void;
   companyName: string | null;
-  agingOpen: boolean;
-  setAgingOpen: (v: boolean) => void;
   search: string;
   setSearch: (value: string) => void;
   dateFrom: string;
@@ -729,7 +698,7 @@ function ClientsSection({
   const sorted = useMemo(() => {
     const valueFor = (invoice: ClientInvoice, key: ClientPaymentSortKey): string | number | null => {
       const paid = clientPaid(invoice);
-      const balance = Math.max(Number(invoice.total) - paid, 0);
+      const balance = invoice.remaining;
       switch (key) {
         case "number": return invoice.invoice_number;
         case "client": return invoice.clients?.name ?? "";
@@ -739,7 +708,7 @@ function ClientsSection({
         case "paid": return paid;
         case "balance": return balance;
         case "late": return daysFromNow(invoice.due_date) ?? 99999;
-        case "status": return invoice.status;
+        case "status": return invoice.settlement;
         default: return "";
       }
     };
@@ -787,11 +756,11 @@ function ClientsSection({
               <tbody>
                 {sorted.map((inv, idx) => {
                   const montantRecu = clientPaid(inv);
-                  const solde = Number(inv.total) - montantRecu;
-                  const isPaid = inv.status === "paid";
-                  const isPartial = !isPaid && montantRecu > 0 && montantRecu < Number(inv.total);
+                  const solde = inv.remaining;
+                  const isPaid = inv.settlement === "settled";
+                  const isPartial = inv.settlement === "partial";
                   return (
-                    <tr key={inv.id} className={`border-b border-[rgba(0,0,0,0.04)] hover:bg-[rgba(200,146,74,0.03)] transition-colors ${idx % 2 === 1 ? "bg-[#FAFAFA]" : ""}`}>
+                    <tr key={inv.id} className={`border-b border-[rgba(0,0,0,0.04)] hover:bg-gold/[0.03] transition-colors ${idx % 2 === 1 ? "bg-[#FAFAFA]" : ""}`}>
                       <td className="px-3 py-2.5 font-mono font-semibold text-[#1A1A2E] whitespace-nowrap text-[11px]">{inv.invoice_number}</td>
                       <td className="px-3 py-2.5 font-medium text-[#1A1A2E] max-w-[130px] truncate">{inv.clients?.name ?? "—"}</td>
                       <td className="px-3 py-2.5 text-[#6B7280] whitespace-nowrap">{fmtDate(inv.issue_date)}</td>
@@ -804,14 +773,18 @@ function ClientsSection({
                             ? <span className="text-[#059669] whitespace-nowrap">{fmt(montantRecu)}</span>
                             : <span className="text-[#D1D5DB]">—</span>}
                       </td>
-                      <td className="px-3 py-2.5 font-medium text-[#1A1A2E] whitespace-nowrap">{fmt(Math.max(solde, 0))}</td>
-                      <td className="px-3 py-2.5 whitespace-nowrap"><DaysCell dueDate={inv.due_date} isPaid={isPaid} /></td>
-                      <td className="min-w-[112px] whitespace-nowrap px-3 py-2.5"><StatusBadge status={isPartial ? "partiellement_payee" : inv.status} dueDate={inv.due_date} /></td>
+                      <td className="px-3 py-2.5 font-medium text-[#1A1A2E] whitespace-nowrap">
+                        {fmt(solde)}
+                        {inv.credited > 0 && <div className="mt-1 text-[10px] font-normal text-[#6B7280]">Avoirs déduits : {fmt(inv.credited)}</div>}
+                        {inv.credit_note_ids.map((id, index) => <a key={id} href={`/f/${id}`} target="_blank" rel="noopener noreferrer" className="mt-1 block text-[10px] font-normal underline underline-offset-2">Consulter l’avoir {index + 1}</a>)}
+                      </td>
+                      <td className="px-3 py-2.5 whitespace-nowrap"><DaysCell dueDate={inv.due_date} isPaid={isPaid} settledLabel="Soldée" /></td>
+                      <td className="min-w-[112px] whitespace-nowrap px-3 py-2.5">{isPaid ? <DocumentStatusBadge status="paid" label={inv.credited > 0 ? "Soldée avec avoir" : "Soldée"} /> : <StatusBadge status={isPartial ? "partiellement_payee" : "sent"} dueDate={inv.due_date} />}</td>
                       <td className="px-3 py-2.5">
                         <div className="flex items-center gap-1.5">
                           {!isPaid && (
                             <button onClick={() => onPayment(inv, "full")}
-                              className="flex h-7 w-[76px] items-center justify-center rounded-lg border border-transparent bg-[#C8924A] text-[11px] font-semibold text-white transition-colors hover:bg-[#B8823A]">
+                              className="flex h-7 w-[76px] items-center justify-center rounded-lg border border-transparent bg-gold text-[11px] font-semibold text-white transition-colors hover:bg-[#B8823A]">
                               Encaisser
                             </button>
                           )}
@@ -869,18 +842,18 @@ const SUPPLIER_SUBTABS: [SubTab, string][] = [
 ];
 
 function SuppliersSection({
-  items, filtered, subTab, setSubTab, countFn,
-  onPayment, agingOpen, setAgingOpen,
+  items, agingOpen, setAgingOpen, filtered, subTab, setSubTab, countFn,
+  onPayment,
   search, setSearch, dateFrom, setDateFrom, dateTo, setDateTo,
 }: {
   items: SupplierItem[];
+  agingOpen: boolean;
+  setAgingOpen: (value: boolean) => void;
   filtered: SupplierItem[];
   subTab: SubTab;
   setSubTab: (t: SubTab) => void;
   countFn: (t: SubTab) => number;
   onPayment: (item: SupplierItem, intent: PaymentIntent) => void;
-  agingOpen: boolean;
-  setAgingOpen: (v: boolean) => void;
   search: string;
   setSearch: (value: string) => void;
   dateFrom: string;
@@ -969,7 +942,7 @@ function SuppliersSection({
                   const isPartial = !isPaid && paid > 0 && paid < total;
                   const dueDate = item.ocr_data?.due_date ?? null;
                   return (
-                    <tr key={item.id} className={`border-b border-[rgba(0,0,0,0.04)] hover:bg-[rgba(200,146,74,0.03)] transition-colors ${idx % 2 === 1 ? "bg-[#FAFAFA]" : ""}`}>
+                    <tr key={item.id} className={`border-b border-[rgba(0,0,0,0.04)] hover:bg-gold/[0.03] transition-colors ${idx % 2 === 1 ? "bg-[#FAFAFA]" : ""}`}>
                       <td className="px-3 py-2.5 font-medium text-[#1A1A2E] max-w-[140px] truncate">{supplierName(item)}</td>
                       <td className="px-3 py-2.5 text-[#6B7280] font-mono text-[10.5px]">{item.ocr_data?.receipt_number ?? <span className="text-[#D1D5DB]">—</span>}</td>
                       <td className="px-3 py-2.5 text-[#6B7280] whitespace-nowrap">{fmtDate(item.created_at?.slice(0, 10))}</td>
@@ -989,7 +962,7 @@ function SuppliersSection({
                         <div className="flex items-center gap-1">
                           {!isPaid && (
                             <button onClick={() => onPayment(item, "full")}
-                              className="flex h-7 items-center justify-center whitespace-nowrap rounded-lg border border-transparent bg-[#C8924A] px-3 text-[11px] font-semibold text-white transition-colors hover:bg-[#B8823A]">
+                              className="flex h-7 items-center justify-center whitespace-nowrap rounded-lg border border-transparent bg-gold px-3 text-[11px] font-semibold text-white transition-colors hover:bg-[#B8823A]">
                               Marquer comme payé
                             </button>
                           )}
@@ -1031,7 +1004,9 @@ function SuppliersSection({
 // ── Main SuiviClient ───────────────────────────────────────────────────────────
 
 interface SuiviClientProps {
-  clientInvoices: ClientInvoice[];
+  mode: "clients" | "suppliers";
+  initialSubTab?: SubTab;
+  receivables: CustomerReceivablesResult;
   supplierItems: SupplierItem[];
   companyId: string | null;
   companyName?: string | null;
@@ -1039,19 +1014,21 @@ interface SuiviClientProps {
 }
 
 export default function SuiviClient({
-  clientInvoices: initClients,
+  mode: mainTab,
+  initialSubTab = "all",
+  receivables: initialReceivables,
   supplierItems: initSuppliers,
-  companyId,
   companyName = null,
   dossierId = null,
 }: SuiviClientProps) {
   const ownerId = useAccountOwnerId();
   const { period: globalPeriod } = useGlobalPeriod();
-  const [clientInvoices, setClientInvoices] = useState(initClients);
+  const [receivables, setReceivables] = useState(initialReceivables);
+  const availableReceivables = receivables.status === "ok" || receivables.status === "empty" ? receivables : null;
+  const clientInvoices = availableReceivables?.invoices ?? EMPTY_CLIENT_INVOICES;
   const [supplierItems, setSupplierItems] = useState(initSuppliers);
-  const [mainTab, setMainTab] = useState<"clients" | "suppliers">("clients");
-  const [clientSubTab, setClientSubTab] = useState<SubTab>("all");
-  const [supplierSubTab, setSupplierSubTab] = useState<SubTab>("all");
+  const [clientSubTab, setClientSubTab] = useState<SubTab>(initialSubTab);
+  const [supplierSubTab, setSupplierSubTab] = useState<SubTab>(initialSubTab);
   const [paidModal, setPaidModal] = useState<{ item: ClientInvoice | SupplierItem; type: "client" | "supplier"; intent: PaymentIntent } | null>(null);
   const [relanceModal, setRelanceModal] = useState<ClientInvoice | null>(null);
   const [agingOpen, setAgingOpen] = useState(false);
@@ -1060,38 +1037,47 @@ export default function SuiviClient({
   const [dateTo, setDateTo] = useState("");
 
   useEffect(() => {
-    setDateFrom(globalPeriod.start);
-    setDateTo(globalPeriod.end);
-  }, [globalPeriod.start, globalPeriod.end]);
+    const useGlobalDates = mainTab === "suppliers" && initialSubTab === "all";
+    setDateFrom(useGlobalDates ? globalPeriod.start : "");
+    setDateTo(useGlobalDates ? globalPeriod.end : "");
+  }, [globalPeriod.start, globalPeriod.end, initialSubTab, mainTab]);
 
-  const todayStr = new Date().toISOString().slice(0, 10);
-  const weekStr = new Date(Date.now() + 7 * 86400000).toISOString().slice(0, 10);
+  const todayStr = availableReceivables?.as_of ?? receivablesToday();
+  const weekDate = new Date(`${todayStr}T12:00:00Z`);
+  weekDate.setUTCDate(weekDate.getUTCDate() + 7);
+  const weekStr = weekDate.toISOString().slice(0, 10);
 
   async function reload() {
     const supabase = createClient();
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
-    let invoiceQuery = supabase.from("invoices").select("*, clients(id, name, email, phone, whatsapp)")
-      .eq("user_id", ownerId).eq("invoice_type", "facture")
-      .neq("status", "draft").neq("status", "cancelled")
-      .order("due_date", { ascending: true, nullsFirst: false });
-    let supplierQuery = supabase.from("receipts").select("*").eq("user_id", ownerId).eq("status", "matched");
-    invoiceQuery = dossierId ? invoiceQuery.eq("dossier_id", dossierId) : invoiceQuery.is("dossier_id", null);
-    supplierQuery = dossierId ? supplierQuery.eq("dossier_id", dossierId) : supplierQuery.is("dossier_id", null);
-    const [invRes, supRes] = await Promise.all([invoiceQuery, supplierQuery]);
-    if (invRes.data) setClientInvoices(invRes.data as any);
-    const filtered = (supRes.data ?? []).filter((r: any) =>
-      r.ocr_data?.document_type !== "avoir" && r.ocr_data?.is_supplier_invoice !== false
-    );
-    setSupplierItems(filtered as any);
+    try {
+      if (mainTab === "clients") {
+        const response = await fetch(`/api/customer-receivables${dossierId ? `?dossier_id=${encodeURIComponent(dossierId)}` : ""}`, { cache: "no-store" });
+        const result = await response.json() as CustomerReceivablesResult;
+        if (!["ok", "empty", "forbidden", "unavailable"].includes(result.status)) throw new Error("Réponse de créances invalide.");
+        setReceivables(result);
+      } else {
+        let supplierQuery = supabase.from("receipts").select("*").eq("user_id", ownerId).eq("status", "matched");
+        supplierQuery = dossierId ? supplierQuery.eq("dossier_id", dossierId) : supplierQuery.is("dossier_id", null);
+        const { data, error } = await supplierQuery;
+        if (error) throw error;
+        setSupplierItems((data ?? []).filter((r: SupplierItem) =>
+          r.ocr_data?.document_type !== "avoir" && r.ocr_data?.is_supplier_invoice !== false
+        ));
+      }
+    } catch {
+      setReceivables({ status: "unavailable", message: "Les soldes n’ont pas pu être actualisés. Rechargez la page avant d’effectuer une autre opération." });
+      toast.error(mainTab === "clients" ? "Impossible d’actualiser le recouvrement." : "Impossible d’actualiser les paiements fournisseurs.");
+    }
   }
 
   // ── KPI calculations ──────────────────────────────────────────────────────
 
-  const unpaidClients = clientInvoices.filter(i => i.status !== "paid");
-  const totalAEncaisser = unpaidClients.reduce((s, i) => s + Math.max(Number(i.total) - clientPaid(i), 0), 0);
+  const unpaidClients = clientInvoices.filter(i => i.remaining > 0);
+  const totalAEncaisser = availableReceivables?.outstanding ?? 0;
   const overdueClients = unpaidClients.filter(i => i.due_date && i.due_date < todayStr);
-  const totalEnRetardClients = overdueClients.reduce((s, i) => s + Math.max(Number(i.total) - clientPaid(i), 0), 0);
+  const totalEnRetardClients = availableReceivables?.overdue ?? 0;
 
   const unpaidSuppliers = supplierItems.filter(i => !isSupplierPaid(i));
   const totalAPayer = unpaidSuppliers.reduce((s, i) => s + Math.max(supplierTotal(i) - supplierPaid(i), 0), 0);
@@ -1106,11 +1092,11 @@ export default function SuiviClient({
   const filteredClients = useMemo(() => {
     let result: ClientInvoice[];
     switch (clientSubTab) {
-      case "overdue": result = clientInvoices.filter(i => i.status !== "paid" && i.due_date && i.due_date < todayStr); break;
-      case "partial": result = clientInvoices.filter(i => i.status !== "paid" && clientPaid(i) > 0 && clientPaid(i) < Number(i.total)); break;
-      case "week": result = clientInvoices.filter(i => i.status !== "paid" && i.due_date && i.due_date >= todayStr && i.due_date <= weekStr); break;
-      case "upcoming": result = clientInvoices.filter(i => i.status !== "paid" && (!i.due_date || i.due_date > weekStr)); break;
-      case "paid": result = clientInvoices.filter(i => i.status === "paid"); break;
+      case "overdue": result = clientInvoices.filter(i => i.remaining > 0 && i.due_date && i.due_date < todayStr); break;
+      case "partial": result = clientInvoices.filter(i => i.remaining > 0 && i.settlement === "partial"); break;
+      case "week": result = clientInvoices.filter(i => i.remaining > 0 && i.due_date && i.due_date >= todayStr && i.due_date <= weekStr); break;
+      case "upcoming": result = clientInvoices.filter(i => i.remaining > 0 && (!i.due_date || i.due_date > weekStr)); break;
+      case "paid": result = clientInvoices.filter(i => i.settlement === "settled"); break;
       default: result = clientInvoices;
     }
 
@@ -1163,11 +1149,11 @@ export default function SuiviClient({
 
   function clientCount(tab: SubTab) {
     switch (tab) {
-      case "overdue": return clientInvoices.filter(i => i.status !== "paid" && i.due_date && i.due_date < todayStr).length;
-      case "partial": return clientInvoices.filter(i => i.status !== "paid" && clientPaid(i) > 0 && clientPaid(i) < Number(i.total)).length;
-      case "week": return clientInvoices.filter(i => i.status !== "paid" && i.due_date && i.due_date >= todayStr && i.due_date <= weekStr).length;
-      case "upcoming": return clientInvoices.filter(i => i.status !== "paid" && (!i.due_date || i.due_date > weekStr)).length;
-      case "paid": return clientInvoices.filter(i => i.status === "paid").length;
+      case "overdue": return clientInvoices.filter(i => i.remaining > 0 && i.due_date && i.due_date < todayStr).length;
+      case "partial": return clientInvoices.filter(i => i.remaining > 0 && i.settlement === "partial").length;
+      case "week": return clientInvoices.filter(i => i.remaining > 0 && i.due_date && i.due_date >= todayStr && i.due_date <= weekStr).length;
+      case "upcoming": return clientInvoices.filter(i => i.remaining > 0 && (!i.due_date || i.due_date > weekStr)).length;
+      case "paid": return clientInvoices.filter(i => i.settlement === "settled").length;
       default: return clientInvoices.length;
     }
   }
@@ -1184,21 +1170,23 @@ export default function SuiviClient({
   }
 
   return (
-    <div>
+    <VStack gap={0}>
       {/* ── KPI Cards ──────────────────────────────────────────────────────── */}
-      <div className="grid grid-cols-2 md:grid-cols-4 gap-3 mb-6">
+      <Grid columns={2} gap={3} className="mb-6">
+        {mainTab === "clients" ? <>
         <KPICard
           label="À encaisser"
-          value={fmt(totalAEncaisser)}
-          sub={`${unpaidClients.length} facture${unpaidClients.length !== 1 ? "s" : ""} client${unpaidClients.length !== 1 ? "s" : ""}`}
+          value={availableReceivables ? fmt(totalAEncaisser) : "Indisponible"}
+          sub={availableReceivables ? `${unpaidClients.length} facture${unpaidClients.length !== 1 ? "s" : ""} · solde actuel` : "Accès ou données indisponibles"}
           icon={<TrendingUp size={16} />}
         />
         <KPICard
           label="Clients en retard"
-          value={fmt(totalEnRetardClients)}
-          sub={`${overdueClients.length} facture${overdueClients.length !== 1 ? "s" : ""}`}
+          value={availableReceivables ? fmt(totalEnRetardClients) : "Indisponible"}
+          sub={availableReceivables ? `${overdueClients.length} facture${overdueClients.length !== 1 ? "s" : ""}` : "Aucun montant calculé"}
           icon={<AlertCircle size={16} />}
         />
+        </> : <>
         <KPICard
           label="À payer fournisseurs"
           value={fmt(totalAPayer)}
@@ -1211,33 +1199,25 @@ export default function SuiviClient({
           sub={`${overdueSuppliers.length} facture${overdueSuppliers.length !== 1 ? "s" : ""}`}
           icon={<AlertCircle size={16} />}
         />
-      </div>
-
-      {/* ── Main Tabs ──────────────────────────────────────────────────────── */}
-      <div className="tabs mb-5 overflow-x-auto">
-        {([
-          ["clients", "À encaisser", overdueClients.length] as const,
-          ["suppliers", "À payer", overdueSuppliers.length] as const,
-        ] as const).map(([key, label, badge]) => (
-          <button key={key} onClick={() => {
-            setMainTab(key);
-            setSearch("");
-            setDateFrom("");
-            setDateTo("");
-          }}
-            className={`tab flex flex-shrink-0 items-center gap-2 whitespace-nowrap ${mainTab === key ? "active" : ""}`}>
-            {label}
-            {badge > 0 && (
-              <span className="flex h-5 min-w-5 items-center justify-center bg-[#FEE2E2] px-1 text-[9.5px] font-bold text-[#DC2626]">{badge}</span>
-            )}
-          </button>
-        ))}
-      </div>
+        </>}
+      </Grid>
 
       {/* ── Sections ───────────────────────────────────────────────────────── */}
-      {mainTab === "clients" && (
+      {mainTab === "clients" && !availableReceivables && "message" in receivables && (
+        <p role="alert" className="mb-4 border border-amber-200 bg-amber-50 p-4 text-[13px] text-amber-900">{receivables.message}</p>
+      )}
+      {mainTab === "clients" && availableReceivables && (
+        <div className="mb-4 space-y-1 text-[12px] text-[#6B7280]">
+          <p>Soldes au {fmtDate(availableReceivables.as_of)}, après encaissements confirmés et avoirs liés. Les filtres ci-dessous limitent la liste par échéance, pas les totaux actuels.</p>
+          {availableReceivables.unapplied_credit > 0 && <p>Avoirs sans facture liée admissible : {fmt(availableReceivables.unapplied_credit)}.</p>}
+          {availableReceivables.warnings.map(warning => <p key={warning} className="text-amber-800">{warning}</p>)}
+        </div>
+      )}
+      {mainTab === "clients" && availableReceivables && (
         <ClientsSection
           invoices={clientInvoices}
+          agingOpen={agingOpen}
+          setAgingOpen={setAgingOpen}
           filtered={filteredClients}
           subTab={clientSubTab}
           setSubTab={setClientSubTab}
@@ -1245,8 +1225,6 @@ export default function SuiviClient({
           onPayment={(inv, intent) => setPaidModal({ item: inv, type: "client", intent })}
           onRelance={inv => setRelanceModal(inv)}
           companyName={companyName}
-          agingOpen={agingOpen}
-          setAgingOpen={setAgingOpen}
           search={search}
           setSearch={setSearch}
           dateFrom={dateFrom}
@@ -1258,13 +1236,13 @@ export default function SuiviClient({
       {mainTab === "suppliers" && (
         <SuppliersSection
           items={supplierItems}
+          agingOpen={agingOpen}
+          setAgingOpen={setAgingOpen}
           filtered={filteredSuppliers}
           subTab={supplierSubTab}
           setSubTab={setSupplierSubTab}
           countFn={supplierCount}
           onPayment={(item, intent) => setPaidModal({ item, type: "supplier", intent })}
-          agingOpen={agingOpen}
-          setAgingOpen={setAgingOpen}
           search={search}
           setSearch={setSearch}
           dateFrom={dateFrom}
@@ -1292,6 +1270,6 @@ export default function SuiviClient({
           onSuccess={reload}
         />
       )}
-    </div>
+    </VStack>
   );
 }

@@ -41,14 +41,14 @@ export default async function DossierNewAvoirPage({
       .limit(50),
   ]);
 
-  const backHref = `/comptable-pro/dossiers/${dossierId}/factures?mode=avoirs`;
+  const backHref = `/comptable-pro/dossiers/${dossierId}/factures`;
 
   return (
     <>
       <PageHeader
         title="Nouvel avoir client"
         subtitle="Émettre un avoir sur facture client"
-        icon={<BackIconLink href={backHref} label="Retour aux avoirs" />}
+        icon={<BackIconLink href={backHref} label="Retour aux factures et avoirs" />}
         iconBare
       />
       <NewAvoirForm

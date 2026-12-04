@@ -2,7 +2,6 @@ export type GlobalSearchKind =
   | "client"
   | "invoice"
   | "supplier"
-  | "employee"
   | "transaction"
   | "document"
   | "dossier";
@@ -14,3 +13,5 @@ export type GlobalSearchResult = {
   description: string;
   href: string;
 };
+
+export type ChatMention = Pick<GlobalSearchResult, "id" | "kind" | "label" | "description">;

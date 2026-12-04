@@ -3,9 +3,6 @@
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createHash } from "node:crypto";
-import { resolveAccountOwnerId } from "@/lib/account-owner";
-import { getAttentionItems } from "@/lib/attention-center";
-import { periodForPreset } from "@/lib/global-period";
 
 export interface Notification {
   id: string;
@@ -118,39 +115,6 @@ export async function generateNotifications() {
     }
   }
 
-  // ── 3. TVA deadline ────────────────────────────────────────────────────────
-  const tvaRegime = (company as any)?.tva_regime ?? "Mensuel";
-  let tvaDeadline: Date;
-  if (tvaRegime === "Trimestriel") {
-    const month = now.getMonth(); // 0-indexed
-    const quarterEndMonth = Math.floor(month / 3) * 3 + 2; // last month of quarter
-    tvaDeadline = new Date(now.getFullYear(), quarterEndMonth + 1, 20);
-  } else {
-    tvaDeadline = new Date(now.getFullYear(), now.getMonth() + 1, 20);
-  }
-
-  const daysUntilTVA = Math.ceil((tvaDeadline.getTime() - now.getTime()) / (1000 * 60 * 60 * 24));
-  const tvaKey = `tva_${tvaDeadline.toISOString().split("T")[0]}`;
-
-  if (daysUntilTVA <= 30 && daysUntilTVA >= 0) {
-    const { data: invoices } = await supabase
-      .from("invoices")
-      .select("tax_amount, status")
-      .eq("user_id", user.id)
-      .in("status", ["paid", "sent"]);
-    const tvaEstimate = (invoices ?? []).reduce((s: number, i: any) => s + Number(i.tax_amount ?? 0), 0);
-    const deadline = tvaDeadline.toLocaleDateString("fr-MA", { day: "numeric", month: "long", year: "numeric" });
-    upserts.push({
-      user_id: user.id,
-      type: "tva_deadline",
-      title: `Déclaration TVA due le ${deadline}`,
-      message: `Votre TVA estimée est ~${Math.round(tvaEstimate / 100) * 100} MAD. Ne manquez pas la date limite DGI.`,
-      link: "/tableau-de-bord",
-      priority: daysUntilTVA <= 10 ? "high" : "normal",
-      unique_key: tvaKey,
-    });
-  }
-
   // ── 4. Monthly summary (1st of month) ─────────────────────────────────────
   if (now.getDate() === 1 || true) { // always check, unique_key prevents dup
     const prevMonth = new Date(now.getFullYear(), now.getMonth() - 1, 1);
@@ -233,7 +197,7 @@ export async function generateNotifications() {
       user_id: user.id,
       type: "cnss_reminder",
       title: "Rappel CNSS",
-      message: "N'oubliez pas votre déclaration CNSS mensuelle avant la fin du mois.",
+      message: "Pensez à préparer et vérifier votre dossier CNSS mensuel avant le dépôt officiel.",
       link: "/tableau-de-bord",
       priority: "normal",
       unique_key: cnssKey,
@@ -284,38 +248,33 @@ export async function fetchAllNotifications(): Promise<Notification[]> {
   return (data ?? []) as Notification[];
 }
 
-export async function fetchInboxNotifications(): Promise<Notification[]> {
+export async function openNotificationInbox(): Promise<Notification[]> {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) return [];
 
-  const ownerId = await resolveAccountOwnerId(user.id);
-  const [notifications, attentionItems] = await Promise.all([
-    fetchAllNotifications(),
-    // Attention data is supplemental. A collaborator may be unable to read
-    // owner-level business data, but that must not hide their own messages.
-    getAttentionItems(ownerId, periodForPreset("all")).catch((error) => {
-      console.error("[notifications] Unable to load attention items:", error);
-      return [];
-    }),
-  ]);
-  const attentionMessages: Notification[] = attentionItems
-    .filter((item) => item.count > 0)
-    .map((item) => ({
-      id: `attention-${item.id}`,
-      user_id: user.id,
-      type: "attention_action",
-      title: `${item.title} · ${item.count}`,
-      message: `${item.description}\n${item.count} action${item.count > 1 ? "s" : ""} à traiter.`,
-      link: item.href,
-      is_read: true,
-      is_dismissed: false,
-      priority: item.severity === "critical" ? "high" : "normal",
-      unique_key: `attention-${item.id}`,
-      created_at: new Date().toISOString(),
-    }));
+  const openedAt = new Date().toISOString();
+  const { data, error } = await supabase
+    .from("notifications")
+    .select("*")
+    .eq("user_id", user.id)
+    .eq("is_dismissed", false)
+    .neq("type", "attention_action")
+    .lte("created_at", openedAt)
+    .order("created_at", { ascending: false });
+  if (error) throw error;
 
-  return [...attentionMessages, ...notifications];
+  const { error: seenError } = await supabase.from("notifications")
+    .update({ seen_at: openedAt })
+    .eq("user_id", user.id)
+    .eq("is_dismissed", false)
+    .eq("is_read", false)
+    .neq("type", "attention_action")
+    .is("seen_at", null)
+    .lte("created_at", openedAt);
+
+  if (seenError) throw seenError;
+  return (data ?? []) as Notification[];
 }
 
 export async function markAllRead() {
@@ -338,34 +297,36 @@ export async function markAllRead() {
   }
 }
 
-export async function markRead(id: string) {
-  const supabase = await createClient();
-  const now = new Date().toISOString();
-  const { data: notification } = await supabase.from("notifications").select("campaign_id,user_id").eq("id", id).maybeSingle();
-  await supabase.from("notifications").update({ is_read: true, read_at: now }).eq("id", id);
-  if (notification?.campaign_id) {
-    const admin = createAdminClient();
-    await admin.from("notification_deliveries").update({ read_at: now })
-      .eq("campaign_id", notification.campaign_id).eq("user_id", notification.user_id).eq("channel", "in_app");
-  }
-}
-
-export async function markClicked(id: string) {
+export async function markRead(id: string, clicked = false) {
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
-  if (!user) return;
-  const now = new Date().toISOString();
-  const { data: notification } = await supabase
-    .from("notifications")
-    .select("campaign_id")
+  if (!user) throw new Error("Authentication required");
+
+  const { data: notification, error } = await supabase.from("notifications")
+    .select("campaign_id, is_read, read_at")
     .eq("id", id)
     .eq("user_id", user.id)
-    .maybeSingle();
-  await supabase.from("notifications").update({ clicked_at: now }).eq("id", id).eq("user_id", user.id);
-  if (notification?.campaign_id) {
+    .single();
+  if (error) throw error;
+
+  const now = new Date().toISOString();
+  const readAt = notification.read_at ?? now;
+  if (!notification.is_read || clicked) {
+    const { error: updateError } = await supabase.from("notifications")
+      .update({ is_read: true, read_at: readAt, ...(clicked ? { clicked_at: now } : {}) })
+      .eq("id", id)
+      .eq("user_id", user.id);
+    if (updateError) throw updateError;
+  }
+
+  if (notification.campaign_id) {
     const admin = createAdminClient();
-    await admin.from("notification_deliveries").update({ clicked_at: now })
-      .eq("campaign_id", notification.campaign_id).eq("user_id", user.id).eq("channel", "in_app");
+    const { error: deliveryError } = await admin.from("notification_deliveries")
+      .update({ read_at: readAt, ...(clicked ? { clicked_at: now } : {}) })
+      .eq("campaign_id", notification.campaign_id)
+      .eq("user_id", user.id)
+      .eq("channel", "in_app");
+    if (deliveryError) console.error("[notifications] Unable to update campaign delivery:", deliveryError);
   }
 }
 

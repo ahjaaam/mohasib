@@ -1,3 +1,4 @@
+import { requiresIssuanceBeforeSharing } from "../../../../../lib/invoice-accounting-lifecycle";
 import { NextRequest, NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { createAdminClient } from "@/lib/supabase/admin";
@@ -161,6 +162,10 @@ export async function POST(
     if (inv.invoice_type === "avoir") {
       const plan = await requirePlanFeature("avoirs");
       if (plan.response) return plan.response;
+    }
+
+    if (requiresIssuanceBeforeSharing(inv.status, inv.invoice_type)) {
+      return NextResponse.json({ error: "Émettez et comptabilisez le document avant de l’envoyer." }, { status: 409 });
     }
 
     const company = await resolveInvoiceBranding(inv);

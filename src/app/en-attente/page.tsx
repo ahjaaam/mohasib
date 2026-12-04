@@ -4,7 +4,7 @@ import { CheckCircle2 } from "lucide-react";
 
 export default function PendingApprovalPage() {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#FAFAF6] px-6">
+    <main className="flex min-h-screen items-center justify-center bg-[#FFFFFF] px-6">
       <section className="w-full max-w-md rounded-2xl border border-black/10 bg-white p-8 text-center shadow-sm">
         <Image src="/logo2.png" alt="Mohasib" width={140} height={42} className="mx-auto h-auto" />
         <div className="mx-auto mt-8 flex h-14 w-14 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">

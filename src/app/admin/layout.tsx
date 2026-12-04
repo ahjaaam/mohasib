@@ -3,9 +3,7 @@ import { requireAdmin } from "@/lib/admin-auth";
 import { adminNavigationCounts } from "@/lib/admin-data";
 
 export default async function AdminLayout({ children }: { children: React.ReactNode }) {
-  const [user, navigationCounts] = await Promise.all([
-    requireAdmin(),
-    adminNavigationCounts(),
-  ]);
+  const user = await requireAdmin();
+  const navigationCounts = await adminNavigationCounts();
   return <AdminShell email={user.email ?? ""} navigationCounts={navigationCounts}>{children}</AdminShell>;
 }

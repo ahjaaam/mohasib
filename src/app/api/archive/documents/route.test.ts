@@ -5,6 +5,8 @@ const mocks = vi.hoisted(() => ({
   authorizePermission: vi.fn(),
   createAdminClient: vi.fn(),
   driveClientForConnection: vi.fn(),
+  getTreasuryAccess: vi.fn(),
+  loadBankBalances: vi.fn(),
   resolveAccountOwnerId: vi.fn(),
   uploadDriveFile: vi.fn(),
 }));
@@ -13,6 +15,13 @@ vi.mock("server-only", () => ({}));
 vi.mock("@/lib/api-permissions", () => ({ authorizePermission: mocks.authorizePermission }));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.createAdminClient }));
 vi.mock("@/lib/account-owner", () => ({ resolveAccountOwnerId: mocks.resolveAccountOwnerId }));
+vi.mock("@/lib/bank-statement-details", () => import("../../../../lib/bank-statement-details"));
+vi.mock("@/lib/bank-statement-snapshot.server", () => import("../../../../lib/bank-statement-snapshot.server"));
+vi.mock("@/lib/dashboard-deadlines", () => import("../../../../lib/dashboard-deadlines"));
+vi.mock("@/lib/treasury-access.server", () => ({ getTreasuryAccess: mocks.getTreasuryAccess }));
+vi.mock("@/app/(app)/tresorerie/data.server", () => ({ loadBankBalances: mocks.loadBankBalances }));
+vi.mock("@/lib/api-plan", () => ({ requirePlanFeature: vi.fn().mockResolvedValue({ response: null }) }));
+vi.mock("next/cache", () => ({ revalidatePath: vi.fn() }));
 vi.mock("@/lib/google-drive", () => ({
   driveClientForConnection: mocks.driveClientForConnection,
   uploadDriveFile: mocks.uploadDriveFile,
@@ -91,5 +100,38 @@ describe("archive document upload", () => {
         content_url: "/api/archive/documents/document-id/content",
       },
     });
+  });
+
+  it("archives a balance-free statement only against a bank account in the active company", async () => {
+    const companyId = "3abca2a0-4ebe-499c-97f9-9f160da8d66a";
+    const accountKey = "a".repeat(64);
+    const storage = { from: vi.fn(() => ({ upload: vi.fn().mockResolvedValue({ error: null }) })) };
+    const document = {
+      insert: vi.fn().mockReturnThis(),
+      select: vi.fn().mockReturnThis(),
+      single: vi.fn().mockResolvedValue({ data: { id: "document-id" }, error: null }),
+    };
+    const connection = { select: vi.fn().mockReturnThis(), eq: vi.fn().mockReturnThis(), maybeSingle: vi.fn().mockResolvedValue({ data: null }) };
+    const db = { from: vi.fn((table: string) => table === "company_documents" ? document : connection), storage };
+    mocks.createAdminClient.mockReturnValue(db);
+    mocks.getTreasuryAccess.mockResolvedValue({ kind: "allowed", canWrite: true, companyId, ownerId: "owner-id", db });
+    mocks.loadBankBalances.mockResolvedValueOnce({ bankAccounts: [] }).mockResolvedValueOnce({
+      bankAccounts: [{ accountKey, name: "Compte professionnel", bankName: null, currency: "MAD" }],
+    });
+    const request = () => {
+      const form = new FormData();
+      form.set("file", new File(["Date,Montant"], "movements.csv", { type: "text/csv" }));
+      form.set("category", "Relevé bancaire");
+      form.set("statementAccountKey", accountKey);
+      return new NextRequest("https://app.mohasibai.com/api/archive/documents", { method: "POST", body: form });
+    };
+
+    expect((await POST(request())).status).toBe(404);
+    expect(storage.from).not.toHaveBeenCalled();
+    expect((await POST(request())).status).toBe(201);
+    expect(mocks.loadBankBalances).toHaveBeenCalledWith(db, companyId, "owner-id", false, true);
+    expect(document.insert).toHaveBeenCalledWith(expect.objectContaining({
+      treasury_statement: { companyId, accountKey, accountName: "Compte professionnel", bankName: null, currency: "MAD" },
+    }));
   });
 });

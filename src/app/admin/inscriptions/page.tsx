@@ -1,5 +1,9 @@
 import { ActivateSignupButton, StatusBadge } from "@/components/admin/AdminUI";
-import { adminContext, formatDate } from "@/lib/admin-data";
+import Link from "next/link";
+import { packageLabel } from "@/lib/admin-packages";
+import { AdminError, AdminPagination } from "@/components/admin/AdminPage";
+import { adminPage, adminSearch, ADMIN_PAGE_SIZE } from "@/lib/admin-query";
+import { adminContext, authUserMap, formatDate } from "@/lib/admin-data";
 
 export default async function SignupsPage({
   searchParams,
@@ -8,25 +12,21 @@ export default async function SignupsPage({
 }) {
   const filters = await searchParams;
   const { admin } = await adminContext();
-  const { data } = await admin
-    .from("fiduciaire_waitlist")
-    .select("*")
-    .eq("request_kind", "signup")
-    .order("created_at", { ascending: false });
-
-  const q = (filters.q ?? "").trim().toLowerCase();
+  const page = adminPage(filters.page);
   const status = filters.status ?? "pending";
-  const rows = (data ?? []).filter((item) => {
-    const searchable = `${item.nom ?? ""} ${item.email ?? ""} ${item.telephone ?? ""} ${item.entreprise ?? ""}`.toLowerCase();
-    return (!q || searchable.includes(q)) && (!status || item.status === status);
-  });
+  const q = adminSearch(filters.q);
+  let query = admin.from("fiduciaire_waitlist").select("*", { count: "exact" }).eq("request_kind", "signup").order("created_at", { ascending: false }).order("id");
+  if (status) query = query.eq("status", status);
+  if (q) query = query.or(`nom.ilike.%${q}%,email.ilike.%${q}%,telephone.ilike.%${q}%,entreprise.ilike.%${q}%`);
+  const [{ data, error, count }, users] = await Promise.all([query.range((page - 1) * ADMIN_PAGE_SIZE, page * ADMIN_PAGE_SIZE - 1), authUserMap()]);
+  const rows = data ?? [];
 
   return (
     <div>
       <div className="mb-5">
         <h1 className="text-xl font-bold">Inscriptions à valider</h1>
         <p className="mt-1 text-xs text-gray-500">
-          Contactez le prospect, puis activez son compte. L&apos;essai de 7 jours démarre à l&apos;activation.
+          Vérifiez le profil et la formule demandée, puis approuvez l’accès. Les droits existants sont conservés ; la formule payante se configure dans le compte.
         </p>
       </div>
 
@@ -41,11 +41,12 @@ export default async function SignupsPage({
         <button className="rounded bg-[#0D1526] text-xs font-bold text-white">Filtrer</button>
       </form>
 
+      {error && <AdminError />}
       <div className="overflow-x-auto rounded-md border border-black/10 bg-white">
         <table className="w-full text-left text-[11px]">
           <thead className="bg-[#F8F8F5] text-gray-500">
             <tr>
-              {["Nom / entreprise", "Email", "Téléphone", "Profil", "Statut", "Inscription", "Action"].map((label) => (
+              {["Nom / entreprise", "Email", "Téléphone", "Formule et qualification", "Statut", "Inscription", "Action"].map((label) => (
                 <th key={label} className="px-3 py-2.5 font-semibold">{label}</th>
               ))}
             </tr>
@@ -59,7 +60,7 @@ export default async function SignupsPage({
                 </td>
                 <td className="px-3 py-3">{item.email}</td>
                 <td className="px-3 py-3">{item.telephone || "—"}</td>
-                <td className="px-3 py-3">{item.track === "comptable" ? "Comptable / fiduciaire" : "Entrepreneur"}</td>
+                <td className="max-w-xs px-3 py-3"><b>{packageLabel(users.get(item.auth_user_id)?.user_metadata?.requested_package)}</b><p className="mt-1 text-gray-500">{users.get(item.auth_user_id)?.user_metadata?.billing_period === "yearly" ? "Annuel" : "Mensuel"} · {item.track === "comptable" ? "Cabinet" : "Entreprise"}</p><p className="mt-1 text-gray-500">{[users.get(item.auth_user_id)?.user_metadata?.role, users.get(item.auth_user_id)?.user_metadata?.organization_size, users.get(item.auth_user_id)?.user_metadata?.monthly_volume].filter(Boolean).join(" · ")}</p><Link className="mt-1 block underline" href={`/admin/onboarding?q=${encodeURIComponent(item.email)}`}>Voir le parcours</Link></td>
                 <td className="px-3 py-3"><StatusBadge status={item.status || "pending"} /></td>
                 <td className="px-3 py-3 text-gray-500">{formatDate(item.created_at)}</td>
                 <td className="px-3 py-3">
@@ -79,6 +80,7 @@ export default async function SignupsPage({
           </tbody>
         </table>
       </div>
+      {!error && <AdminPagination page={page} total={count ?? 0} base="/admin/inscriptions" filters={filters} />}
     </div>
   );
 }

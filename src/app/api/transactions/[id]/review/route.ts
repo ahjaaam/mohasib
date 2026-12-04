@@ -4,6 +4,7 @@ import { logAudit } from "@/lib/audit";
 import { getRequestMeta } from "@/lib/request-meta";
 import { createClient } from "@/lib/supabase/server";
 import {
+  defaultTransactionReview,
   prorateVatEvidence,
   readExplicitVatEvidence,
   validateReviewChoice,
@@ -20,7 +21,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
 
     const { data: transaction } = await supabase
       .from("transactions")
-      .select("id,user_id,dossier_id,type,amount,date,description,workflow_status,vat_status,counterpart_account")
+      .select("id,user_id,dossier_id,type,amount,date,description,workflow_status,vat_status,counterpart_account,review_reason")
       .eq("id", id)
       .maybeSingle();
     if (!transaction) return NextResponse.json({ error: "Transaction introuvable" }, { status: 404 });
@@ -28,13 +29,14 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     const permission = await authorizePermission("accounting", "create", { dossierId: transaction.dossier_id });
     if (permission.response) return permission.response;
     if (transaction.workflow_status === "posted") {
-      return NextResponse.json({ error: "Cette transaction est déjà comptabilisée." }, { status: 409 });
+      return NextResponse.json({ error: "Cette transaction est déjà comptabilisée.", code: "transaction_already_posted" }, { status: 409 });
     }
 
     const body = await request.json().catch(() => ({}));
     const counterpartAccount = String(body.counterpartAccount ?? "").trim();
-    const vatStatus = String(body.vatStatus ?? "") as TransactionVatStatus;
-    const reviewReason = String(body.reviewReason ?? "").trim().slice(0, 500);
+    const defaults = defaultTransactionReview(transaction);
+    const vatStatus = String(body.vatStatus ?? defaults.vatStatus) as TransactionVatStatus;
+    const reviewReason = String(body.reviewReason ?? (body.vatStatus == null ? defaults.reviewReason : "")).trim().slice(0, 500);
     const allowedVatStatuses: TransactionVatStatus[] = ["not_applicable", "pending_evidence", "eligible", "rejected"];
     if (!allowedVatStatuses.includes(vatStatus)) {
       return NextResponse.json({ error: "Statut TVA invalide." }, { status: 400 });

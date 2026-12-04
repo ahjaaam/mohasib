@@ -3,12 +3,12 @@ import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import {
   dossierSettingsPath, encodeTokenPayload, getCurrentCompanyId, getCurrentUserForDossier,
-  getOAuthConfig, oauthRedirect, oauthStateCookieName, peekOAuthStateDossierId, verifyOAuthState,
+  getOAuthConfig, oauthRedirect, oauthStateCookieName, peekOAuthStateDossierId, peekOAuthStatePurpose, verifyOAuthState,
 } from "@/lib/email-oauth";
 
 function redirectAndClearState(request: Request, params: Record<string, string>, path?: string) {
   const response = NextResponse.redirect(oauthRedirect(request, params, path));
-  response.cookies.set(oauthStateCookieName("gmail"), "", {
+  response.cookies.set(oauthStateCookieName("gmail", peekOAuthStatePurpose(new URL(request.url).searchParams.get("state"))), "", {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",
@@ -22,6 +22,7 @@ export async function GET(request: Request) {
   const url = new URL(request.url);
   const code = url.searchParams.get("code");
   const stateToken = url.searchParams.get("state");
+  const purpose = peekOAuthStatePurpose(stateToken);
   const peekedDossierId = peekOAuthStateDossierId(stateToken);
   const redirectPath = peekedDossierId ? dossierSettingsPath(peekedDossierId) : undefined;
   if (!code) return redirectAndClearState(request, { error: "gmail_failed" }, redirectPath);
@@ -32,9 +33,10 @@ export async function GET(request: Request) {
 
   const statePayload = verifyOAuthState(
     stateToken,
-    request.headers.get("cookie")?.match(/(?:^|;\s*)mohasib_oauth_state_gmail=([^;]+)/)?.[1],
+    request.headers.get("cookie")?.split(";").map((part) => part.trim()).find((part) => part.startsWith(`${oauthStateCookieName("gmail", purpose)}=`))?.split("=").slice(1).join("="),
     "gmail",
     user.id,
+    purpose,
   );
   if (!statePayload) return redirectAndClearState(request, { error: "gmail_invalid_state" }, redirectPath);
 
@@ -75,16 +77,19 @@ export async function GET(request: Request) {
   });
   const profile = profileRes.ok ? await profileRes.json() : null;
 
+  if (!profileRes.ok || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(profile?.email ?? "")) return redirectAndClearState(request, { error: "gmail_failed" }, redirectPath);
+
   const admin = createAdminClient();
+  const prefix = statePayload.purpose === "send" ? "gmail_send" : "gmail";
   const update = {
-    gmail_token_encrypted: encodeTokenPayload(tokenPayload),
-    gmail_email: profile?.email ?? user.email ?? null,
-    gmail_connected_at: new Date().toISOString(),
+    [`${prefix}_token_encrypted`]: encodeTokenPayload(tokenPayload),
+    [`${prefix}_email`]: profile.email,
+    [`${prefix}_connected_at`]: new Date().toISOString(),
   };
   const { error } = dossierId
     ? await admin.from("dossiers").update(update).eq("id", dossierId)
     : await admin.from("companies").update(update).eq("id", companyId);
 
   if (error) return redirectAndClearState(request, { error: "gmail_failed" }, redirectPath);
-  return redirectAndClearState(request, { success: "gmail" }, redirectPath);
+  return redirectAndClearState(request, { success: statePayload.purpose === "send" ? "gmail_send" : "gmail" }, redirectPath);
 }

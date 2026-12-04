@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { ExternalLink, Plus, X } from "lucide-react";
 
 export function StatusBadge({ status }: { status?: string | null }) {
@@ -12,10 +13,12 @@ export function StatusBadge({ status }: { status?: string | null }) {
 export function CreateAccountButton({ prefill, waitlistId }: { prefill?: { email?: string; name?: string; company?: string; phone?: string }; waitlistId?: string }) {
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState("");
+  const [createdId, setCreatedId] = useState("");
   async function submit(form: HTMLFormElement) {
     const response = await fetch("/api/admin/accounts/create", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(Object.fromEntries(new FormData(form))) });
     const data = await response.json();
     if (!response.ok) return setResult(data.message || "Erreur");
+    setCreatedId(data.companyId);
     setResult(`Compte créé. Lien mot de passe : ${data.recoveryLink}`);
   }
   return <>
@@ -29,16 +32,18 @@ export function CreateAccountButton({ prefill, waitlistId }: { prefill?: { email
         <label className="text-[11px] font-semibold">Raison sociale *<input name="raison_sociale" required defaultValue={prefill?.company} className="input mt-1" /></label>
         <label className="sm:col-span-2 text-[11px] font-semibold">Téléphone *<input name="phone" type="tel" autoComplete="tel" required defaultValue={prefill?.phone} placeholder="+212 6 12 34 56 78" className="input mt-1" /></label>
         <label className="text-[11px] font-semibold">Type<select name="user_type" className="input mt-1"><option value="entrepreneur">Entrepreneur</option><option value="fiduciaire">Comptable</option></select></label>
-        <div className="sm:col-span-2 text-[11px] font-semibold">Accès initial<div className="input mt-1 flex items-center bg-[#FAFAF6] text-gray-500">Compte activé — hors essai</div></div>
+        <div className="sm:col-span-2 text-[11px] font-semibold">Accès initial<div className="input mt-1 flex items-center bg-[#FFFFFF] text-gray-500">Entreprise : accès gratuit · Cabinet : offre à configurer avant activation</div></div>
         <label className="sm:col-span-2 text-[11px] font-semibold">Notes internes<textarea name="admin_notes" className="input mt-1 min-h-20" /></label>
         <button className="sm:col-span-2 rounded bg-[#C8924A] px-4 py-2.5 text-[12px] font-bold text-white">Créer</button>
       </form>
-      {result && <p className="mt-4 break-all rounded bg-[#FAFAF6] p-3 text-[11px]">{result}</p>}
+      {createdId && <Link href={`/admin/comptes/${createdId}`} className="mt-4 block text-sm font-semibold underline">Configurer l’offre et l’accès du compte →</Link>}
+      {result && <p className="mt-4 break-all rounded bg-[#FFFFFF] p-3 text-[11px]">{result}</p>}
     </div></div>}
   </>;
 }
 
 export function ActivateSignupButton({ waitlistId }: { waitlistId: string }) {
+  const router = useRouter();
   const [loading, setLoading] = useState(false);
 
   async function activate() {
@@ -51,7 +56,7 @@ export function ActivateSignupButton({ waitlistId }: { waitlistId: string }) {
       alert(data.message || "Activation impossible.");
       return;
     }
-    window.location.reload();
+    router.push(`/admin/comptes/${data.companyId}`);
   }
 
   return (

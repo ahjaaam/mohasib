@@ -68,8 +68,24 @@ create trigger guard_numbers_trust_invoice before insert or update or delete on 
 for each row execute function public.guard_numbers_trust_invoice();
 
 drop trigger if exists guard_numbers_trust_supplier_credit_period on public.avoirs_fournisseurs;
-create trigger guard_numbers_trust_supplier_credit_period before insert or update or delete on public.avoirs_fournisseurs
-for each row execute function public.guard_financial_period_write('date');
+do $$
+declare
+  date_column text;
+begin
+  select attname into date_column from pg_attribute
+  where attrelid='public.avoirs_fournisseurs'::regclass and not attisdropped
+    and attname in ('date','date_avoir') and atttypid='date'::regtype
+  order by (attname='date') desc limit 1;
+  if date_column is null then
+    raise exception 'supplier_credit_note_date_column_missing';
+  end if;
+  execute format(
+    'create trigger guard_numbers_trust_supplier_credit_period before insert or update or delete
+     on public.avoirs_fournisseurs for each row execute function public.guard_financial_period_write(%L)',
+    date_column
+  );
+end;
+$$;
 
 insert into public.app_schema_version(singleton, version, applied_at)
 values (true,164,now()) on conflict (singleton) do update set version=greatest(public.app_schema_version.version,excluded.version),applied_at=now();

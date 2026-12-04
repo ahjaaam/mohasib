@@ -13,7 +13,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const { data: ticket } = await admin!.from("support_tickets").select("*").eq("id", id).maybeSingle();
   if (!ticket) return NextResponse.json({ message: "Ticket introuvable" }, { status: 404 });
 
-  await admin!.from("support_tickets").update({ status, updated_at: new Date().toISOString() }).eq("id", id);
+  const { error: updateError } = await admin!.from("support_tickets").update({ status, updated_at: new Date().toISOString() }).eq("id", id);
+  if (updateError) return NextResponse.json({ message: "Enregistrement impossible" }, { status: 500 });
   await logAdminAudit({
     adminEmail: user!.email!,
     action: "SUPPORT_TICKET_STATUS",

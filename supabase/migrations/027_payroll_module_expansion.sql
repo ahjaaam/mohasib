@@ -40,7 +40,7 @@ create table if not exists public.leave_types (
   code text,
   is_paid boolean default true,
   days_per_year numeric,
-  color text default '#C8924A',
+  color text default '#c8924a',
   is_default boolean default false,
   created_at timestamptz default now()
 );

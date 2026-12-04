@@ -1,6 +1,7 @@
 "use client";
-
 import { usePilotTaxPolicy } from "@/hooks/usePilotTaxPolicy";
+
+import { useWorkspaceState, useWorkspaceDraft } from "@/hooks/useWorkspaceState";
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
@@ -48,7 +49,7 @@ export default function EditInvoiceForm({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
-  const [form, setForm] = useState({
+  const [form, setForm] = useWorkspaceState("edit-invoice.form", {
     num: invoice.invoice_number ?? "",
     client_id: invoice.client_id ?? "",
     date: invoice.issue_date ?? "",
@@ -56,14 +57,14 @@ export default function EditInvoiceForm({
     payment_method: invoice.payment_method ?? defaultPaymentMethod ?? "Virement bancaire",
   });
 
-  const [lines, setLines] = useState<LineItem[]>(
+  const [lines, setLines] = useWorkspaceState<LineItem[]>("edit-invoice.lines",
     invoice.items?.length ? toLines(invoice.items) : [{ desc: "", qty: 1, pu: 0, tva: 20 }]
   );
-  const [discountType, setDiscountType] = useState<DiscountType>(invoice.discount_type ?? "none");
-  const [discountMode, setDiscountMode] = useState<DiscountMode>(invoice.discount_mode ?? "percent");
-  const [discountValue, setDiscountValue] = useState(Number(invoice.discount_value ?? 0));
-  const [showDiscount, setShowDiscount] = useState(Boolean(invoice.discount_type && invoice.discount_type !== "none"));
-  const [vatTreatment, setVatTreatment] = useState<InvoiceVatTreatment | "">(invoice.vat_treatment ?? "");
+  const [discountType, setDiscountType] = useWorkspaceState<DiscountType>("edit-invoice.discountType", invoice.discount_type ?? "none");
+  const [discountMode, setDiscountMode] = useWorkspaceState<DiscountMode>("edit-invoice.discountMode", invoice.discount_mode ?? "percent");
+  const [discountValue, setDiscountValue] = useWorkspaceState("edit-invoice.discountValue", Number(invoice.discount_value ?? 0));
+  const [showDiscount, setShowDiscount] = useWorkspaceState("edit-invoice.showDiscount", Boolean(invoice.discount_type && invoice.discount_type !== "none"));
+  const [vatTreatment, setVatTreatment] = useWorkspaceState<InvoiceVatTreatment | "">("edit-invoice.vatTreatment", invoice.vat_treatment ?? "");
 
   function addDiscount() {
     setShowDiscount(true);
@@ -85,9 +86,9 @@ export default function EditInvoiceForm({
     });
   }
 
-  const lineAmounts = lines.map((l) => ({ ht: l.qty * l.pu, tva: l.qty * l.pu * l.tva / 100 }));
   const vatPolicy = usePilotTaxPolicy(invoice.user_id, form.date);
   const vatRates = [...new Set([...(vatPolicy.rates.length ? [0, ...vatPolicy.rates] : TVA_RATES), ...lines.map(line => line.tva)])].sort((a, b) => a - b);
+  const lineAmounts = lines.map((l) => ({ ht: l.qty * l.pu, tva: l.qty * l.pu * l.tva / 100 }));
   const totalHT = lineAmounts.reduce((s, l) => s + l.ht, 0);
   const grossTVA = lineAmounts.reduce((s, l) => s + l.tva, 0);
   const discountTotals = computeInvoiceDiscount({ grossSubtotal: totalHT, grossTax: grossTVA, type: discountType, mode: discountMode, value: discountValue,
@@ -95,6 +96,8 @@ export default function EditInvoiceForm({
   const totalTVA = discountTotals.taxAmount;
   const totalTTC = discountTotals.total;
   const hasZeroRatedLine = lines.some((line) => Number(line.tva) === 0);
+
+  const markDraftSaved = useWorkspaceDraft("invoice", { form, lines, discountType, discountMode, discountValue, vatTreatment });
 
   async function save(status: "draft" | "sent") {
     if (discountType !== "none" && (discountValue <= 0 || (discountMode === "percent" && discountValue > 100) || (discountMode === "amount" && discountValue > totalHT))) {
@@ -125,7 +128,7 @@ export default function EditInvoiceForm({
       issue_date: form.date,
       due_date: form.due || null,
       payment_method: form.payment_method.trim(),
-      subtotal: totalHT,
+      subtotal: discountTotals.grossSubtotal,
       tax_rate: Math.round(avgTVA * 100) / 100,
       tax_amount: totalTVA,
       ...((hasZeroRatedLine || invoice.vat_treatment) ? { vat_treatment: hasZeroRatedLine ? vatTreatment || null : null } : {}),
@@ -144,6 +147,7 @@ export default function EditInvoiceForm({
     }
     try {
       if (status === "sent") await finalizeDraftInvoice(invoice.id, invoice.dossier_id ?? null);
+      markDraftSaved();
       router.push(backHref ? `${backHref}/${invoice.id}` : `/factures/${invoice.id}`);
       router.refresh();
     } catch (finalizeError) {
@@ -213,7 +217,7 @@ export default function EditInvoiceForm({
         ))}
 
         <button type="button" onClick={() => setLines((p) => [...p, { desc: "", qty: 1, pu: 0, tva: 20 }])}
-          className="text-[11.5px] text-[#6B7280] hover:text-[#C8924A] bg-none border-none cursor-pointer mt-1 flex items-center gap-1">
+          className="text-[11.5px] text-[#6B7280] hover:text-gold bg-none border-none cursor-pointer mt-1 flex items-center gap-1">
           <Plus size={13} /> Ajouter une ligne
         </button>
       </div>
@@ -232,11 +236,11 @@ export default function EditInvoiceForm({
 
       <div className="mt-3">
         {!showDiscount ? (
-          <button type="button" aria-expanded="false" onClick={addDiscount} className="inline-flex items-center gap-1 text-[11px] font-medium text-[#6B7280] hover:text-[#C8924A]">
+          <button type="button" aria-expanded="false" onClick={addDiscount} className="inline-flex items-center gap-1 text-[11px] font-medium text-[#6B7280] hover:text-gold">
             <Plus size={12} /> Ajouter une réduction ou un escompte
           </button>
         ) : (
-          <div className="rounded-xl border border-[rgba(0,0,0,0.08)] bg-[#FAFAF6] p-4">
+          <div className="rounded-xl border border-[rgba(0,0,0,0.08)] bg-[#FFFFFF] p-4">
             <div className="mb-3 flex items-center justify-between gap-3">
               <div className="text-[10.5px] font-semibold uppercase tracking-[0.6px] text-[#6B7280]">Réduction facultative</div>
               <button type="button" onClick={removeDiscount} className="text-[10.5px] font-medium text-[#9CA3AF] hover:text-[#DC2626]">Retirer</button>

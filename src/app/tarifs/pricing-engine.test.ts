@@ -24,9 +24,9 @@ describe("tarifs pricing simulator", () => {
       payrollEmployees: 200,
     });
 
-    expect(result.monthlyTotal).toBe(2057);
-    expect(result.annualSavings).toBe(2468);
-    expect(result.annualTotal).toBe(22216);
+    expect(result.monthlyTotal).toBe(797);
+    expect(result.annualSavings).toBe(956);
+    expect(result.annualTotal).toBe(8608);
   });
 
   it("uses the revised agriculture example", () => {
@@ -38,7 +38,7 @@ describe("tarifs pricing simulator", () => {
       aiSpaces: 1,
     });
 
-    expect(result.monthlyTotal).toBe(2057);
+    expect(result.monthlyTotal).toBe(797);
   });
 
   it("includes ten Cabinet dossiers and 100 OCR documents per dossier", () => {
@@ -68,9 +68,9 @@ describe("tarifs pricing simulator", () => {
     expect(calculatePricing({ ...DEFAULT_PRICING_CONFIGURATION, ocrDocuments: 201 }).ocr).toBe(150);
   });
 
-  it("includes the first twenty payroll employees", () => {
+  it("does not charge for retired payroll inputs", () => {
     expect(calculatePricing({ ...DEFAULT_PRICING_CONFIGURATION, payrollEmployees: 20 }).payroll).toBe(0);
-    expect(calculatePricing({ ...DEFAULT_PRICING_CONFIGURATION, payrollEmployees: 21 }).payroll).toBe(7);
+    expect(calculatePricing({ ...DEFAULT_PRICING_CONFIGURATION, payrollEmployees: 21 }).payroll).toBe(0);
   });
 
   it("caps free AI spaces at five without adding a charge", () => {
@@ -87,7 +87,7 @@ describe("tarifs pricing simulator", () => {
       accountingUsers: 0,
       payrollEmployees: 21.9,
       aiSpaces: 12,
-    })).toMatchObject({ workspaces: 2, accountingUsers: 1, payrollEmployees: 21, aiSpaces: 5 });
+    })).toMatchObject({ workspaces: 2, accountingUsers: 1, payrollEmployees: 0, aiSpaces: 5 });
   });
 
   it("turns a Cabinet quote into account limits", () => {
@@ -102,7 +102,7 @@ describe("tarifs pricing simulator", () => {
       ocrLimit: 1_250,
       dossiersLimit: 12,
       usersLimit: 17,
-      employeeLimit: 30,
+      employeeLimit: 0,
     });
   });
 });

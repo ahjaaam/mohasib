@@ -126,3 +126,36 @@ it("runs historical preflight read-only and returns existing imbalance candidate
   expect((await db.query("select count(*)::int as count from invoices where id=$1", [invoice])).rows)
     .toEqual([{ count: 1 }]);
 });
+
+it("reads booked supplier credits and uses the correct period date on both table layouts", async () => {
+  const creditNote = id(20);
+  const unbooked = id(21);
+  const evidenceSql = await readFile("supabase/migrations/162_numbers_trust_evidence.sql", "utf8");
+  const guardSql = await readFile("supabase/migrations/164_numbers_trust_write_guards.sql", "utf8");
+  await db.exec("begin");
+  try {
+    await db.query(`insert into avoirs_fournisseurs(id,linked_receipt_id,user_id,date,total,statut)
+      values($1,$3,$4,'2026-02-21',15.20,'comptabilise'),($2,$3,$4,'2026-02-22',20,'brouillon')`,
+    [creditNote, unbooked, receipt, owner]);
+
+    const readCredits = async () => (await db.query<{ credits: FinanceEvidence["supplierCredits"] }>(
+      "select finance_trust_evidence($1,null,'2026-02-01','2026-03-01')->'supplierCredits' as credits", [company],
+    )).rows[0].credits;
+    const expected = [{ id: creditNote, documentId: receipt, date: "2026-02-21", amount: "15.20" }];
+    expect(await readCredits()).toEqual(expected);
+
+    await db.exec(`alter table avoirs_fournisseurs rename column date to date_avoir;
+      alter table avoirs_fournisseurs rename column total to montant_ttc;
+      alter table avoirs_fournisseurs add column is_booked boolean;
+      update avoirs_fournisseurs set is_booked = (statut = 'comptabilise');
+      alter table avoirs_fournisseurs drop column statut;`);
+    await db.exec(evidenceSql);
+    await db.exec(guardSql);
+    expect(await readCredits()).toEqual(expected);
+    const trigger = await db.query<{ definition: string }>(`select pg_get_triggerdef(oid) as definition
+      from pg_trigger where tgname = 'guard_numbers_trust_supplier_credit_period'`);
+    expect(trigger.rows[0].definition).toContain("guard_financial_period_write('date_avoir')");
+  } finally {
+    await db.exec("rollback");
+  }
+});

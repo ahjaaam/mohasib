@@ -1,7 +1,7 @@
 "use client";
 
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
-import { Settings } from "lucide-react";
+import { NAVIGATION_ICONS } from "@/lib/navigation-icons";
 import ProfilTab from "@/app/(app)/settings/ProfilTab";
 import IntegrationsTab from "@/app/(app)/settings/IntegrationsTab";
 import InvoiceItemsTab from "@/app/(app)/settings/InvoiceItemsTab";
@@ -20,7 +20,6 @@ interface Props {
   ownerId: string;
   userEmail: string;
   profile: any;
-  prefs: any;
   mailbox: any;
   invoiceBranding: any;
   accountingSettings: unknown;
@@ -34,7 +33,6 @@ export default function DossierSettingsClient({
   ownerId,
   userEmail,
   profile,
-  prefs,
   mailbox,
   invoiceBranding,
   accountingSettings,
@@ -62,9 +60,9 @@ export default function DossierSettingsClient({
       <div className="mb-5 flex items-center gap-2.5">
         <div
           className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-xl"
-          style={{ background: "rgba(200,146,74,0.12)" }}
+          style={{ background: "rgb(var(--color-brand-accent-rgb) / 0.12)" }}
         >
-          <Settings size={18} className="text-[#C8924A]" />
+          <NAVIGATION_ICONS.settings size={18} className="text-workspace-accent" />
         </div>
         <div>
           <h1 className="text-[18px] font-bold leading-none text-[#1A1A2E]">Paramètres</h1>
@@ -76,53 +74,55 @@ export default function DossierSettingsClient({
         </div>
       </div>
 
-      {/* On desktop, the dossier sidebar becomes the settings navigation. */}
-      <div className="md:hidden flex gap-1 overflow-x-auto pb-3">
-        {tabs.map((item) => (
-          <button
-            key={item.id}
-            type="button"
-            onClick={() => selectTab(item.id)}
-            className={`flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap px-3 py-2 text-[12px] transition-all ${
-              tab === item.id
-                ? "bg-[#0D1526] text-white font-medium"
-                : "bg-white text-[#6B7280] border border-[rgba(0,0,0,0.08)] hover:text-[#1A1A2E]"
-            }`}
-          >
-            <item.icon size={13} />
-            {item.label}
-          </button>
-        ))}
-      </div>
+      <div className="flex flex-col items-start gap-5 md:flex-row md:gap-6">
+        <nav className="flex w-full flex-shrink-0 flex-col gap-1 rounded-[8px] border border-black/[0.06] bg-[#F3F4F6] p-2 md:w-[216px]" aria-label="Sections des paramètres">
+          {tabs.map((item) => (
+            <button
+              key={item.id}
+              type="button"
+              onClick={() => selectTab(item.id)}
+              aria-current={tab === item.id ? "page" : undefined}
+              className={`flex min-h-10 items-center gap-2.5 !rounded-[8px] border px-3 py-2.5 text-left text-[13px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold ${
+                tab === item.id
+                  ? "border-black/[0.10] bg-white text-[#1A1A2E]"
+                  : "border-transparent text-[#525866] hover:border-black/[0.08] hover:bg-white/70 hover:text-[#1A1A2E]"
+              }`}
+            >
+              <item.icon size={15} className={`flex-shrink-0 ${tab === item.id ? "text-[#525866]" : "text-[#8B929D]"}`} aria-hidden="true" />
+              {item.label}
+            </button>
+          ))}
+        </nav>
 
-      <div className="settings-content min-w-0 max-w-[900px]">
-        {tab === "profil" && isClientPortal && (
-          <ProfilTab userId={userId} userEmail={userEmail} profile={profile} prefs={prefs} />
-        )}
+        <div className="settings-content w-full min-w-0 max-w-[900px] flex-1">
+          {tab === "profil" && isClientPortal && (
+            <ProfilTab userId={userId} userEmail={userEmail} profile={profile} />
+          )}
 
-        {tab === "dossier" && !isClientPortal && (
-          <EditDossierForm embedded />
-        )}
+          {tab === "dossier" && !isClientPortal && (
+            <EditDossierForm embedded />
+          )}
 
-        {tab === "facturation" && (
-          <DossierInvoiceSettingsTab dossierId={dossierId} dossier={invoiceBranding} />
-        )}
+          {tab === "facturation" && (
+            <DossierInvoiceSettingsTab dossierId={dossierId} dossier={invoiceBranding} />
+          )}
 
-        {tab === "articles" && (
-          <InvoiceItemsTab userId={ownerId} dossierId={dossierId} />
-        )}
+          {tab === "articles" && (
+            <InvoiceItemsTab userId={ownerId} dossierId={dossierId} />
+          )}
 
-        {tab === "ecritures" && !isClientPortal && (
-          <AccountingEntriesTab
-            target="dossier"
-            targetId={dossierId}
-            initialSettings={accountingSettings}
-          />
-        )}
+          {tab === "ecritures" && !isClientPortal && (
+            <AccountingEntriesTab
+              target="dossier"
+              targetId={dossierId}
+              initialSettings={accountingSettings}
+            />
+          )}
 
-        {tab === "integrations" && isClientPortal && (
-          <IntegrationsTab company={mailbox} dossierId={dossierId} />
-        )}
+          {tab === "integrations" && isClientPortal && (
+            <IntegrationsTab company={mailbox} dossierId={dossierId} />
+          )}
+        </div>
       </div>
     </>
   );

@@ -19,6 +19,7 @@ type CatalogItem = {
 };
 
 interface Props {
+  flat?: boolean;
   userId: string;
   dossierId?: string;
 }
@@ -41,7 +42,7 @@ function money(value: number | string) {
   return Number(value || 0).toLocaleString("fr-MA", { minimumFractionDigits: 2 }) + " MAD";
 }
 
-export default function InvoiceItemsTab({ userId, dossierId }: Props) {
+export default function InvoiceItemsTab({ userId, dossierId, flat = false }: Props) {
   const supabase = useMemo(() => createClient(), []);
   const [items, setItems] = useState<CatalogItem[]>([]);
   const [form, setForm] = useState(emptyForm());
@@ -127,7 +128,7 @@ export default function InvoiceItemsTab({ userId, dossierId }: Props) {
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="rounded-xl border border-[rgba(0,0,0,0.08)] bg-white p-5">
+      <div className={flat ? "border-t border-astryx-border pt-4" : "rounded-xl border border-[rgba(0,0,0,0.08)] bg-white p-5"}>
         <div className="mb-4">
           <h3 className="text-[14px] font-semibold text-[#1A1A2E]">Articles & prestations</h3>
           <p className="mt-1 text-[12px] leading-5 text-[#6B7280]">
@@ -173,7 +174,7 @@ export default function InvoiceItemsTab({ userId, dossierId }: Props) {
         </button>
       </div>
 
-      <div className="rounded-xl border border-[rgba(0,0,0,0.08)] bg-white p-5">
+      <div className={flat ? "border-t border-astryx-border pt-4" : "rounded-xl border border-[rgba(0,0,0,0.08)] bg-white p-5"}>
         <div className="mb-4">
           <h3 className="text-[13px] font-semibold text-[#1A1A2E]">Ajout en masse</h3>
           <p className="mt-1 text-[12px] leading-5 text-[#6B7280]">
@@ -188,7 +189,7 @@ export default function InvoiceItemsTab({ userId, dossierId }: Props) {
         />
       </div>
 
-      <div className="rounded-xl border border-[rgba(0,0,0,0.08)] bg-white p-5">
+      <div className={flat ? "border-t border-astryx-border pt-4" : "rounded-xl border border-[rgba(0,0,0,0.08)] bg-white p-5"}>
         <h3 className="mb-3 text-[13px] font-semibold text-[#1A1A2E]">Catalogue enregistré</h3>
         {loading && <p className="loading-state">Chargement du catalogue…</p>}
         {!loading && items.length === 0 && (
@@ -197,9 +198,9 @@ export default function InvoiceItemsTab({ userId, dossierId }: Props) {
           </p>
         )}
         {!loading && items.length > 0 && (
-          <div className="overflow-hidden rounded-lg border border-[rgba(0,0,0,0.06)]">
+          <div className={flat ? "overflow-x-auto" : "overflow-hidden rounded-lg border border-[rgba(0,0,0,0.06)]"}>
             <table className="w-full text-left text-[12px]">
-              <thead className="bg-[#FAFAF6] text-[10.5px] uppercase tracking-[0.5px] text-[#6B7280]">
+              <thead className="bg-[#FFFFFF] text-[10.5px] uppercase tracking-[0.5px] text-[#6B7280]">
                 <tr>
                   <th className="px-3 py-2">Article</th>
                   <th className="px-3 py-2">Prix HT</th>

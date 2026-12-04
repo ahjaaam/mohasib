@@ -374,7 +374,7 @@ describe("bookSalesInvoice", () => {
       items: [{ description: "Prestation", amount: 1_000, tva_rate: 20 }],
     });
 
-    expect(insertedRows.map(row => row.compte)).toEqual(["3421", "7131", "6386", "4455"]);
+    expect(insertedRows.map(row => row.compte)).toEqual(["3421", "7124", "6386", "4455"]);
   });
 
   it("uses a customized sales RRR subaccount", async () => {
@@ -401,7 +401,7 @@ describe("bookSalesInvoice", () => {
       items: [{ description: "Prestation", amount: 1_000, tva_rate: 20 }],
     }, null, null, { salesCommercialDiscountAccount: "71290001" });
 
-    expect(insertedRows.map(row => row.compte)).toEqual(["3421", "7131", "71290001", "4455"]);
+    expect(insertedRows.map(row => row.compte)).toEqual(["3421", "7124", "71290001", "4455"]);
   });
 });
 

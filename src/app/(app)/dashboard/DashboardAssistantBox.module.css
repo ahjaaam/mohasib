@@ -1,0 +1,22 @@
+section.assistantBox {
+  border-color: var(--assistant-box-border-color, var(--color-border));
+  border-radius: var(--assistant-box-radius, 12px) !important;
+  box-shadow: var(--assistant-box-shadow, 0 4px 14px rgba(17, 22, 33, 0.06)) !important;
+  transition: border-color 200ms ease, box-shadow 200ms ease;
+}
+
+section.assistantBox:focus-within {
+  border-color: var(--assistant-box-border-color, #dadad5);
+  box-shadow: var(--assistant-box-shadow, 0 6px 18px rgba(17, 22, 33, 0.08)) !important;
+}
+
+form.assistantForm {
+  background-color: var(--assistant-box-bg, white);
+  border-radius: inherit !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  section.assistantBox {
+    transition: none;
+  }
+}

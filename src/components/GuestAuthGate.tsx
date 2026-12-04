@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { usePathname } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { useState, type MouseEvent, type ReactNode } from "react";
 import { ArrowRight, Check, ReceiptText, X } from "lucide-react";
 import { appUrl } from "@/lib/public-urls";
@@ -29,8 +29,10 @@ function intentFrom(value: string): GateIntent {
 
 export default function GuestAuthGate({ children }: { children: ReactNode }) {
   const pathname = usePathname();
+  const invoiceRequested = useSearchParams().get("newInvoice") === "1";
   const [intent, setIntent] = useState<GateIntent | null>(() =>
-    pathname.includes("/new") || pathname.includes("/nouvelle") || pathname.includes("/nouveau") ? intentFrom(pathname) : null,
+    invoiceRequested ? "facture"
+      : pathname.includes("/new") || pathname.includes("/nouvelle") || pathname.includes("/nouveau") ? intentFrom(pathname) : null,
   );
 
   function interceptProtectedAction(event: MouseEvent<HTMLDivElement>) {
@@ -59,7 +61,7 @@ export default function GuestAuthGate({ children }: { children: ReactNode }) {
         <div className="fixed inset-0 z-[300] flex items-center justify-center bg-[#0D1526]/55 p-4" onMouseDown={() => setIntent(null)}>
           <div role="dialog" aria-modal="true" aria-labelledby="guest-auth-title" className="relative w-full max-w-[430px] border border-black/10 bg-white p-6 shadow-[0_24px_70px_rgba(13,21,38,0.24)] sm:p-8" onMouseDown={(event) => event.stopPropagation()}>
             <button type="button" onClick={() => setIntent(null)} aria-label="Fermer" className="absolute right-4 top-4 flex h-8 w-8 items-center justify-center text-[#777E8B] hover:bg-[#F2F2EE] hover:text-[#0D1526]"><X size={17} /></button>
-            <div className="mb-5 flex h-11 w-11 items-center justify-center bg-[#F7EFE4] text-[#C8924A]"><ReceiptText size={21} /></div>
+            <div className="mb-5 flex h-11 w-11 items-center justify-center bg-[#F7EFE4] text-gold"><ReceiptText size={21} /></div>
             <p className="text-[10px] font-bold uppercase tracking-[0.16em] text-[#A28358]">Mohasib Facturation · Gratuit</p>
             <h2 id="guest-auth-title" className="mt-2 pr-5 text-[23px] font-bold leading-tight tracking-[-0.025em] text-[#0D1526]">{copy.title}</h2>
             <p className="mt-3 text-[13px] leading-6 text-[#666B75]">{copy.description}</p>

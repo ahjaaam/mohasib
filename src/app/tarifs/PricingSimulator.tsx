@@ -100,7 +100,6 @@ export default function PricingSimulator() {
     ["Dossiers supplémentaires", result.additionalDossiers],
     ["Utilisateurs supplémentaires", result.users],
     ["Blocs OCR supplémentaires", result.ocr],
-    ["Employés en paie supplémentaires", result.payroll],
   ] as const;
 
   return (
@@ -187,13 +186,6 @@ export default function PricingSimulator() {
               onChange={(value) => update("ocrDocuments", value)}
             />
             <QuantityField
-              id="pricing-payroll"
-              label="Employés en paie"
-              hint="Les 20 premiers sont inclus, puis 7 DH par employé supplémentaire."
-              value={configuration.payrollEmployees}
-              onChange={(value) => update("payrollEmployees", value)}
-            />
-            <QuantityField
               id="pricing-ai"
               label="Espaces Agent IA"
               hint="Gratuits, avec un maximum de 5 espaces."
@@ -234,7 +226,6 @@ export default function PricingSimulator() {
             <h3>Inclus dans cette estimation</h3>
             <ul>
               <li>{formatMoney(result.includedOcr)} documents OCR par mois</li>
-              <li>20 employés en paie</li>
               <li>Jusqu&apos;à 5 espaces Agent IA</li>
               <li>Mise en place et stockage sans supplément</li>
             </ul>

@@ -4,6 +4,7 @@ import { generateInvoicePDF } from "@/lib/pdf/generateInvoicePDF";
 import { loadInvoiceLogo } from "@/lib/pdf/loadInvoiceLogo";
 import { getInvoiceDocumentFilename } from "@/lib/pdf/document-label";
 import { contentDisposition } from "../../../lib/content-disposition";
+import { requiresIssuanceBeforeSharing } from "../../../lib/invoice-accounting-lifecycle";
 
 const supabase = createClient(
   process.env.NEXT_PUBLIC_SUPABASE_URL!,
@@ -34,6 +35,9 @@ export async function GET(
         status: 404,
         headers: { "Content-Type": "text/plain" },
       });
+    }
+    if (requiresIssuanceBeforeSharing(inv.status, inv.invoice_type)) {
+      return new NextResponse("Facture introuvable.", { status: 404 });
     }
 
     const { data: company } = await supabase

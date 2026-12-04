@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@/lib/supabase/server";
 import { resolveAccountOwnerId } from "@/lib/account-owner";
+import { oauthRedirect } from "@/lib/email-oauth";
 import {
   createGoogleDriveState,
   googleDriveAuthorizationUrl,
@@ -15,12 +16,12 @@ export async function GET(request: Request) {
 
   const ownerId = await resolveAccountOwnerId(user.id);
   if (ownerId !== user.id) {
-    return NextResponse.redirect(new URL("/parametres?tab=integrations&error=drive_owner_required", request.url));
+    return NextResponse.redirect(oauthRedirect(request, { error: "drive_owner_required" }));
   }
 
   const config = googleDriveConfig(request);
   if (!config.clientId || !config.clientSecret) {
-    return NextResponse.redirect(new URL("/parametres?tab=integrations&error=drive_not_configured", request.url));
+    return NextResponse.redirect(oauthRedirect(request, { error: "drive_not_configured" }));
   }
 
   const state = createGoogleDriveState(user.id);

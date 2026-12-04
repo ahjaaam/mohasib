@@ -4,7 +4,7 @@ import { marketingUrl } from "@/lib/public-urls";
 const SITE_NAME = "Mohasib AI";
 const DEFAULT_TITLE = "Mohasib AI — Logiciel de comptabilité, facturation et TVA au Maroc";
 const DEFAULT_DESCRIPTION =
-  "Mohasib AI aide les entrepreneurs, PME et cabinets comptables marocains à gérer factures, TVA, paie, documents, trésorerie et exports comptables.";
+  "Mohasib AI aide les entrepreneurs, PME et cabinets comptables marocains à gérer factures, paiements, documents, trésorerie et exports comptables.";
 const DEFAULT_SOCIAL_IMAGE = "/og-image-2026.png";
 
 type SeoMetadataInput = {

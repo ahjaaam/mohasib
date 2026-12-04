@@ -1,3 +1,5 @@
+import { newPackageQuote } from "@/lib/admin-packages";
+import { signupPackage } from "@/lib/signup-plans";
 import { NextResponse } from "next/server";
 import { logAdminAudit, requireAdminApi } from "@/lib/admin-api";
 
@@ -8,6 +10,7 @@ export async function POST(_: Request, { params }: { params: Promise<{ id: strin
 
   const { data: entry } = await admin!.from("fiduciaire_waitlist").select("*").eq("id", id).maybeSingle();
   if (!entry) return NextResponse.json({ message: "Demande introuvable." }, { status: 404 });
+  if (entry.status === "approved") return NextResponse.json({ message: "Cette inscription est déjà approuvée." }, { status: 409 });
   if (!entry.auth_user_id || entry.request_kind !== "signup") {
     return NextResponse.json({ message: "Cette demande ne contient pas encore de compte à activer." }, { status: 400 });
   }
@@ -34,28 +37,17 @@ export async function POST(_: Request, { params }: { params: Promise<{ id: strin
       email: owner.email,
       phone: entry.telephone || owner.user_metadata?.phone || null,
       user_type: userType,
-      plan: "custom",
+      plan: userType === "fiduciaire" ? "custom" : "free",
+      pricing_configuration: userType === "fiduciaire" ? null : newPackageQuote(signupPackage(owner.user_metadata?.requested_package) ?? "free"),
       trial_ends_at: null,
       subscription_ends_at: null,
-      subscription_status: "active",
+      subscription_status: userType === "fiduciaire" ? "expired" : "free",
       is_suspended: false,
     }).select().single();
     if (created.error || !created.data) {
       return NextResponse.json({ message: created.error?.message || "Création de l'entreprise impossible." }, { status: 400 });
     }
     company = created.data;
-  } else {
-    const refreshed = await admin!.from("companies").update({
-      plan: "custom",
-      trial_ends_at: null,
-      subscription_ends_at: null,
-      subscription_status: "active",
-      is_suspended: false,
-    }).eq("id", company.id).select().single();
-    if (refreshed.error || !refreshed.data) {
-      return NextResponse.json({ message: refreshed.error?.message || "Activation de l'entreprise impossible." }, { status: 400 });
-    }
-    company = refreshed.data;
   }
 
   const { data: existingMembership } = await admin!.from("user_memberships")
@@ -91,7 +83,6 @@ export async function POST(_: Request, { params }: { params: Promise<{ id: strin
 
   const preferencesResult = await admin!.from("user_preferences").upsert({
     user_id: owner.id,
-    sidebar_theme: "dark",
   }, { onConflict: "user_id", ignoreDuplicates: true });
   if (preferencesResult.error) {
     return NextResponse.json({ message: preferencesResult.error.message }, { status: 400 });
@@ -125,7 +116,7 @@ export async function POST(_: Request, { params }: { params: Promise<{ id: strin
     entityId: id,
     entityLabel: entry.email,
     companyId: company.id,
-    newValues: { auth_user_id: owner.id, status: "approved", user_type: userType, plan: "custom", subscription_status: "active" },
+    newValues: { auth_user_id: owner.id, status: "approved", user_type: userType, plan: company.plan, subscription_status: company.subscription_status },
   });
 
   return NextResponse.json({ success: true, companyId: company.id });

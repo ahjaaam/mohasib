@@ -1,7 +1,10 @@
 import type { MetadataRoute } from "next";
 import { getAllPosts, getSlugValue } from "@/lib/blog";
+import { getAllUpdates } from "@/lib/product-updates";
 import { getAllGuides } from "@/lib/guides";
 import { MARKETING_URL } from "@/lib/public-urls";
+import { businessSegments } from "@/lib/segments";
+import { allSolutions, solutionPath } from "@/lib/solutions";
 
 type StaticRoute = {
   path: string;
@@ -10,11 +13,13 @@ type StaticRoute = {
 };
 
 const staticRoutes: StaticRoute[] = [
+  { path: "/demo", priority: 0.6, changeFrequency: "monthly" },
   { path: "/", priority: 1, changeFrequency: "weekly" },
   { path: "/ressources", priority: 0.8, changeFrequency: "weekly" },
-  { path: "/ressources/blog", priority: 0.8, changeFrequency: "weekly" },
+  { path: "/nouveautes", priority: 0.8, changeFrequency: "weekly" },
+  { path: "/integrations", priority: 0.8, changeFrequency: "monthly" },
+  ...[...allSolutions, ...businessSegments].map(({ slug }) => ({ path: solutionPath(slug), priority: 0.7, changeFrequency: "monthly" as const })),
   { path: "/ressources/documents", priority: 0.85, changeFrequency: "weekly" },
-  { path: "/centre-aide", priority: 0.5, changeFrequency: "monthly" },
   { path: "/cgu", priority: 0.3, changeFrequency: "yearly" },
   { path: "/confidentialite", priority: 0.3, changeFrequency: "yearly" },
 ];
@@ -32,7 +37,7 @@ function toValidDate(value: string | undefined): Date | undefined {
 
 export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
   const now = new Date();
-  const [posts, documents] = await Promise.all([getAllPosts(), getAllGuides()]);
+  const [posts, documents, updates] = await Promise.all([getAllPosts(), getAllGuides(), getAllUpdates()]);
 
   const staticEntries = staticRoutes.map((route) => ({
     url: url(route.path),
@@ -67,5 +72,10 @@ export default async function sitemap(): Promise<MetadataRoute.Sitemap> {
     })
     .filter((entry): entry is NonNullable<typeof entry> => Boolean(entry));
 
-  return [...staticEntries, ...blogEntries, ...documentEntries];
+  return [...staticEntries, ...blogEntries, ...documentEntries, ...updates.map((update) => ({
+    url: url(`/nouveautes/${encodeURIComponent(getSlugValue(update.slug)!)}`),
+    lastModified: toValidDate(update.publishedAt),
+    changeFrequency: "monthly" as const,
+    priority: 0.75,
+  }))];
 }

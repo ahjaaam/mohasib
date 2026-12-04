@@ -1,5 +1,7 @@
 "use client";
 
+import { VStack } from "@astryxdesign/core/VStack";
+
 import { useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -8,9 +10,9 @@ import { translateError } from "@/lib/errors";
 import Switch from "@/components/Switch";
 
 interface Props {
+  onSaved?: () => void;
   userId: string;
   company: any;
-  prefs: any;
 }
 
 const COLOR_PRESETS = [
@@ -21,15 +23,12 @@ const COLOR_PRESETS = [
   { label: "Rose", value: "#E11D48" },
 ];
 
-export default function ApparenceTab({ userId, company, prefs }: Props) {
+export default function ApparenceTab({ userId, company, onSaved }: Props) {
   const supabase = createClient();
   const router = useRouter();
   const [saving, setSaving] = useState(false);
 
   const [color, setColor] = useState(company.invoice_color ?? "#C8924A");
-  const [sidebarTheme, setSidebarTheme] = useState<"dark" | "cream">(
-    prefs.sidebar_theme === "cream" ? "cream" : "dark",
-  );
   const [shows, setShows] = useState({
     show_logo: company.show_logo ?? true,
     show_cnss: company.show_cnss ?? true,
@@ -44,21 +43,14 @@ export default function ApparenceTab({ userId, company, prefs }: Props) {
   async function save() {
     setSaving(true);
     try {
-      const [{ data, error }, { error: preferencesError }] = await Promise.all([
-        supabase.from("companies").update({
-          invoice_color: color,
-          ...shows,
-        }).eq("user_id", userId).select("id").maybeSingle(),
-        supabase.from("user_preferences").upsert({
-          user_id: userId,
-          sidebar_theme: sidebarTheme,
-        }, { onConflict: "user_id" }),
-      ]);
+      const { data, error } = await supabase.from("companies").update({
+        invoice_color: color,
+        ...shows,
+      }).eq("user_id", userId).select("id").maybeSingle();
       if (error) throw error;
-      if (preferencesError) throw preferencesError;
       if (!data) throw new Error("Entreprise introuvable. Rechargez la page avant de réessayer.");
-      window.dispatchEvent(new CustomEvent("mohasib:sidebar-theme", { detail: sidebarTheme }));
       router.refresh();
+      onSaved?.();
       toast.success("Apparence enregistrée");
     } catch (error) {
       toast.error(translateError(error));
@@ -75,50 +67,10 @@ export default function ApparenceTab({ userId, company, prefs }: Props) {
   );
 
   return (
-    <div className="flex flex-col gap-4">
-      {/* Sidebar */}
-      <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-5">
-        <h3 className="text-[13px] font-semibold text-[#1A1A2E] mb-0.5">Couleur de la barre latérale</h3>
-        <p className="text-[11.5px] text-[#9CA3AF] mb-4">Choisissez l’apparence de la navigation principale</p>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          {([
-            { value: "dark", label: "Sombre", background: "#111621", foreground: "#FFFFFF" },
-            { value: "cream", label: "Crème", background: "#FFFFFF", foreground: "#1A1A2E" },
-          ] as const).map((option) => (
-            <button
-              key={option.value}
-              type="button"
-              onClick={() => setSidebarTheme(option.value)}
-              aria-pressed={sidebarTheme === option.value}
-              className={`flex items-center gap-3 rounded-xl border p-3 text-left transition-all ${
-                sidebarTheme === option.value
-                  ? "border-[#C8924A] ring-2 ring-[rgba(200,146,74,0.15)]"
-                  : "border-[rgba(0,0,0,0.10)] hover:border-[rgba(200,146,74,0.55)]"
-              }`}
-            >
-              <span
-                className="flex h-12 w-16 flex-shrink-0 flex-col justify-center gap-1.5 rounded-lg px-2 shadow-sm"
-                style={{ background: option.background }}
-                aria-hidden="true"
-              >
-                <span className="h-1 w-8 rounded-full bg-[#C8924A]" />
-                <span className="h-1 w-10 rounded-full opacity-40" style={{ backgroundColor: option.foreground }} />
-                <span className="h-1 w-7 rounded-full opacity-40" style={{ backgroundColor: option.foreground }} />
-              </span>
-              <span>
-                <span className="block text-[12.5px] font-medium text-[#1A1A2E]">{option.label}</span>
-                <span className="block text-[10.5px] text-[#9CA3AF] mt-0.5">
-                  {option.value === "cream" ? "Blanc" : "Uni #111621"}
-                </span>
-              </span>
-            </button>
-          ))}
-        </div>
-      </div>
-
+    <VStack gap={6}>
       {/* Color */}
-      <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-5">
-        <h3 className="text-[13px] font-semibold text-[#1A1A2E] mb-0.5">Couleur de vos factures</h3>
+      <VStack as="section">
+        <h3 className="mb-4 border-b border-astryx-border pb-2 text-sm font-semibold text-astryx-text">Couleur de vos factures</h3>
         <p className="text-[11.5px] text-[#9CA3AF] mb-4">Cette couleur sera utilisée sur vos factures</p>
         <div className="flex items-center gap-2 flex-wrap mb-3">
           {COLOR_PRESETS.map(p => (
@@ -150,22 +102,22 @@ export default function ApparenceTab({ userId, company, prefs }: Props) {
           <div className="w-4 h-4 rounded" style={{ backgroundColor: color }} />
           <span className="text-[11.5px] text-[#6B7280]">Aperçu de la couleur sur vos factures</span>
         </div>
-      </div>
+      </VStack>
 
       {/* Show/Hide */}
-      <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-5">
-        <h3 className="text-[13px] font-semibold text-[#1A1A2E] mb-3">Éléments affichés sur les factures</h3>
+      <VStack as="section">
+        <h3 className="mb-4 border-b border-astryx-border pb-2 text-sm font-semibold text-astryx-text">Éléments affichés sur les factures</h3>
         <Toggle k="show_logo" label="Afficher le logo" />
         <Toggle k="show_cnss" label="Afficher le numéro CNSS" />
         <Toggle k="show_capital" label="Afficher le capital social" />
         <Toggle k="show_rib" label="Afficher le RIB bancaire" />
         <Toggle k="show_mentions" label="Afficher les mentions légales" />
         <Toggle k="show_page_number" label="Afficher le numéro de page" />
-      </div>
+      </VStack>
 
       <button onClick={save} disabled={saving} className="btn btn-gold self-start justify-center py-2.5 disabled:opacity-60">
         {saving ? "Enregistrement..." : "Enregistrer l'apparence"}
       </button>
-    </div>
+    </VStack>
   );
 }

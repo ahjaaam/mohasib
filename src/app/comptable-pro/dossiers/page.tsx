@@ -51,8 +51,8 @@ export default async function DossiersPage({
     <div>
       {/* Header */}
       <div className="flex items-center gap-2.5 mb-5">
-        <div className="w-9 h-9 bg-[rgba(200,146,74,0.12)] flex items-center justify-center flex-shrink-0">
-          <FolderOpen size={18} className="text-[#C8924A]" />
+        <div className="w-9 h-9 rounded-xl bg-gold/[0.12] flex items-center justify-center flex-shrink-0">
+          <FolderOpen size={18} className="text-gold" />
         </div>
         <div>
           <h1 className="text-[18px] font-bold text-[#1A1A2E] leading-none">Dossiers clients</h1>
@@ -116,11 +116,11 @@ export default async function DossiersPage({
         <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
           {dossiers.map((d) => (
             <Link key={d.id} href={`/comptable-pro/dossiers/${d.id}`}
-              className="card p-4 hover:border-[#C8924A] hover:shadow-[0_2px_12px_rgba(200,146,74,0.12)] transition-all group block">
+              className="card p-4 hover:border-gold hover:shadow-[0_2px_12px_rgb(var(--color-brand-accent-rgb)_/_0.12)] transition-all group block">
               <div className="flex items-start gap-2 mb-3">
                 <StatusDot derniere_ecriture={d.derniere_ecriture} />
                 <div className="min-w-0 flex-1">
-                  <div className="text-[14px] font-semibold text-[#1A1A2E] truncate group-hover:text-[#C8924A] transition-colors">
+                  <div className="text-[14px] font-semibold text-[#1A1A2E] truncate group-hover:text-gold transition-colors">
                     {d.raison_sociale}
                   </div>
                   <div className="text-[11.5px] text-[#6B7280]">
@@ -158,7 +158,7 @@ export default async function DossiersPage({
                 }`}>
                   {d.statut === "actif" ? "Actif" : "Inactif"}
                 </span>
-                <span className="text-[11.5px] text-[#C8924A] font-medium group-hover:underline">
+                <span className="text-[11.5px] text-gold font-medium group-hover:underline">
                   Ouvrir le dossier →
                 </span>
               </div>

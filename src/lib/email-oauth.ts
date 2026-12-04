@@ -3,16 +3,20 @@ import crypto from "crypto";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
 import { resolveAccountOwnerId } from "@/lib/account-owner";
+import { integrationsPath, WORKSPACE_INTEGRATIONS_PATH } from "./workspace-integrations";
 
 export type EmailProvider = "gmail" | "outlook";
+export type EmailConnectionPurpose = "receive" | "send";
 
-const SETTINGS_PATH = "/parametres?tab=integrations";
 const OAUTH_STATE_TTL_MS = 10 * 60 * 1000;
 
+type OAuthStateProvider = EmailProvider | "google-calendar" | "google-business";
+
 type OAuthStatePayload = {
-  provider: EmailProvider;
+  provider: OAuthStateProvider;
   userId: string;
   dossierId?: string;
+  purpose?: EmailConnectionPurpose;
   nonce: string;
   issuedAt: number;
 };
@@ -29,14 +33,15 @@ function safeEqual(left: string, right: string) {
   return leftBuffer.length === rightBuffer.length && crypto.timingSafeEqual(leftBuffer, rightBuffer);
 }
 
-export function oauthStateCookieName(provider: EmailProvider) {
-  return `mohasib_oauth_state_${provider}`;
+export function oauthStateCookieName(provider: OAuthStateProvider, purpose: EmailConnectionPurpose = "receive") {
+  return `mohasib_oauth_state_${provider}${purpose === "send" ? "_send" : ""}`;
 }
 
-export function createOAuthState(provider: EmailProvider, userId: string, dossierId?: string) {
+export function createOAuthState(provider: OAuthStateProvider, userId: string, dossierId?: string, purpose: EmailConnectionPurpose = "receive") {
   const payload: OAuthStatePayload = {
     provider,
     userId,
+    purpose,
     ...(dossierId ? { dossierId } : {}),
     nonce: crypto.randomBytes(32).toString("base64url"),
     issuedAt: Date.now(),
@@ -59,11 +64,18 @@ export function peekOAuthStateDossierId(token: string | null): string | undefine
   }
 }
 
+// Only chooses which state cookie to verify; persistence uses the signed payload.
+export function peekOAuthStatePurpose(token: string | null): EmailConnectionPurpose {
+  try { return JSON.parse(Buffer.from((token ?? "").split(".")[0], "base64url").toString("utf8")).purpose === "send" ? "send" : "receive"; }
+  catch { return "receive"; }
+}
+
 export function verifyOAuthState(
   token: string | null,
   cookieToken: string | undefined,
-  provider: EmailProvider,
+  provider: OAuthStateProvider,
   userId: string,
+  purpose: EmailConnectionPurpose = "receive",
 ): OAuthStatePayload | null {
   if (!token || !cookieToken || !safeEqual(token, cookieToken)) return null;
   const [encoded, signature, ...rest] = token.split(".");
@@ -75,6 +87,7 @@ export function verifyOAuthState(
     const payload = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as OAuthStatePayload;
     const valid = payload.provider === provider
       && payload.userId === userId
+      && (payload.purpose ?? "receive") === purpose
       && typeof payload.nonce === "string"
       && payload.nonce.length >= 32
       && Number.isFinite(payload.issuedAt)
@@ -86,7 +99,7 @@ export function verifyOAuthState(
   }
 }
 
-export function oauthRedirect(request: Request, params: Record<string, string>, path: string = SETTINGS_PATH) {
+export function oauthRedirect(request: Request, params: Record<string, string>, path: string = WORKSPACE_INTEGRATIONS_PATH) {
   const url = new URL(request.url);
   url.pathname = path.split("?")[0];
   const search = new URLSearchParams(params);
@@ -97,7 +110,7 @@ export function oauthRedirect(request: Request, params: Record<string, string>, 
 }
 
 export function dossierSettingsPath(dossierId: string) {
-  return `/comptable-pro/dossiers/${dossierId}/parametres?tab=integrations`;
+  return integrationsPath(dossierId);
 }
 
 export function appOrigin(request: Request) {

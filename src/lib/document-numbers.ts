@@ -1,9 +1,11 @@
+import { receivablesToday } from "./customer-receivables";
+
 type SupabaseLike = {
   from: (table: string) => any;
 };
 
 function currentYear() {
-  return new Date().getFullYear();
+  return Number(receivablesToday().slice(0,4));
 }
 
 function normalizedPrefix(prefix: string) {

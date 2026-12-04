@@ -8,7 +8,7 @@ export const metadata = {
 
 export default function OfflinePage() {
   return (
-    <main className="flex min-h-dvh items-center justify-center bg-[#FAFAF6] px-6 py-12">
+    <main className="flex min-h-dvh items-center justify-center bg-[#FFFFFF] px-6 py-12">
       <section className="w-full max-w-sm border border-black/10 bg-white p-8 text-center shadow-sm">
         <Image
           src="/icons/icon-192.png"

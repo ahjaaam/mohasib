@@ -1,0 +1,13 @@
+import {afterEach,describe,it,expect,vi} from "vitest";
+import {createHmac} from "node:crypto";
+import {manzaOrigin,manzaCents,normalizeManzaLink,verifyManzaSignature} from "./manza";
+const expected={reference:"MOHASIB-id",amount:100,account_id:"account",api_origin:"https://ma.manza.dev"};
+const raw={id:"provider-link",amount:"100.00",currency_code:"MAD",account:{id:"account"},payment_reference:"MOHASIB-id",link_type:"single",status:"active",url:"https://ma.manza.dev/payment-link/test",paid_at:null,settled_at:null,payments_count:0};
+afterEach(()=>vi.unstubAllEnvs());
+describe("Manza payment identity and signatures",()=>{
+ it("uses the Moroccan sandbox and requires an explicit production origin",()=>{vi.stubEnv("MANZA_LIVE_BASE_URL","");expect(manzaOrigin("sandbox")).toBe("https://ma.manza.dev");expect(()=>manzaOrigin("live")).toThrow("production");vi.stubEnv("MANZA_LIVE_BASE_URL","http://example.com");expect(()=>manzaOrigin("live")).toThrow();});
+ it("distinguishes accepted payments from confirmed settlement",()=>{expect(normalizeManzaLink(raw,expected).state).toBe("active");expect(normalizeManzaLink({...raw,status:"clearing",payments_count:1,paid_at:"2026-11-04T10:00:00Z"},expected).state).toBe("clearing");expect(normalizeManzaLink({...raw,status:"paid",payments_count:1,paid_at:"2026-11-04T10:00:00Z",settled_at:"2026-11-04T11:00:00Z"},expected).state).toBe("settled");expect(normalizeManzaLink({...raw,status:"paid"},expected).state).toBe("clearing");});
+ it.each([{currency_code:"ZAR"},{amount:"99.00"},{account:{id:"other"}},{payment_reference:"other"},{link_type:"multiple"},{payments_count:2},{url:"javascript:alert(1)"},{url:"https://evil.example/pay"}])("rejects mismatched or unsafe provider links %j",patch=>{expect(()=>normalizeManzaLink({...raw,...patch},expected)).toThrow();});
+ it("verifies the timestamp plus exact bytes and rejects stale or malformed signatures",()=>{const now=Date.now(),stamp=String(Math.floor(now/1000)),body='{"event":"payment_link.paid", "data":{}}',secret="whsec-private",signature=createHmac("sha256",secret).update(`${stamp}.${body}`).digest("hex");expect(verifyManzaSignature(body,signature,stamp,secret,now)).toBe(true);expect(verifyManzaSignature(JSON.stringify(JSON.parse(body)),signature,stamp,secret,now)).toBe(false);expect(verifyManzaSignature(body,signature,stamp,secret,now+301000)).toBe(false);expect(verifyManzaSignature(body,"bad",stamp,secret,now)).toBe(false);});
+ it("rejects invalid precision instead of silently changing a payment amount",()=>{expect(manzaCents("12.34")).toBe(1234);expect(()=>manzaCents("12.345")).toThrow();expect(()=>manzaCents(-1)).toThrow();});
+});

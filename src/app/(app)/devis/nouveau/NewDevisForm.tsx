@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceState, useWorkspaceDraft } from "@/hooks/useWorkspaceState";
+
 import { useState, useEffect } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -63,7 +65,7 @@ export default function NewDevisForm({ clients, nextNumber, userId }: Props) {
   const supabase = createClient();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ id: string; number: string; clientEmail?: string | null } | null>(null);
+  const [created, setCreated] = useWorkspaceState<{ id: string; number: string; clientEmail?: string | null } | null>("new-quote.created", null);
   const [waState, setWaState] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [emailState, setEmailState] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [pdfState, setPdfState] = useState<"idle" | "loading" | "error">("idle");
@@ -75,7 +77,7 @@ export default function NewDevisForm({ clients, nextNumber, userId }: Props) {
 
   const today = new Date().toISOString().split("T")[0];
 
-  const [form, setForm] = useState({
+  const [form, setForm] = useWorkspaceState("new-quote.form", {
     num: nextNumber,
     client_id: "",
     date: today,
@@ -126,7 +128,7 @@ export default function NewDevisForm({ clients, nextNumber, userId }: Props) {
       .then(({ data }) => setCatalogItems((data ?? []) as CatalogItem[]));
   }, [userId]);
 
-  const [lines, setLines] = useState<LineItem[]>([emptyLine()]);
+  const [lines, setLines] = useWorkspaceState<LineItem[]>("new-quote.lines", [emptyLine()]);
 
   function updateLine(i: number, field: keyof LineItem, val: string | number) {
     setLines((prev) => {
@@ -249,6 +251,8 @@ export default function NewDevisForm({ clients, nextNumber, userId }: Props) {
     return text.includes("23505") || text.includes("idx_invoices_number") || /duplicate key/i.test(text);
   }
 
+  const markDraftSaved = useWorkspaceDraft("quote", { form: { ...form, num: undefined }, lines });
+
   async function save(devisStatus: "brouillon" | "envoyé") {
     if (totalHT <= 0) {
       setError("Le montant du devis doit être supérieur à 0. Sélectionnez un article du catalogue ou ajoutez une ligne avec un prix.");
@@ -321,6 +325,7 @@ export default function NewDevisForm({ clients, nextNumber, userId }: Props) {
     if (err) {
       setError(translateError(err));
     } else {
+      markDraftSaved(devisStatus === "brouillon");
       const clientEmail = (row as any).clients?.email ?? null;
       if (devisStatus === "brouillon") {
         router.push("/devis");
@@ -395,7 +400,7 @@ export default function NewDevisForm({ clients, nextNumber, userId }: Props) {
   if (created) {
     return (
       <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-8 flex flex-col items-center text-center gap-4">
-        <PartyPopper size={36} className="text-[#C8924A]" aria-hidden="true" />
+        <PartyPopper size={36} className="text-gold" aria-hidden="true" />
         <div>
           <p className="text-[15px] font-semibold text-[#1A1A2E]">Devis créé !</p>
           <p className="text-[12.5px] text-[#6B7280] mt-0.5">
@@ -486,7 +491,7 @@ export default function NewDevisForm({ clients, nextNumber, userId }: Props) {
         <div className="flex flex-col gap-1.5">
           <label className="text-[11px] font-medium text-[#6B7280]">
             Validité (jours) — expire le{" "}
-            <span className="text-[#C8924A] font-semibold">
+            <span className="text-gold font-semibold">
               {new Date(expiryDate).toLocaleDateString("fr-MA")}
             </span>
           </label>
@@ -513,10 +518,10 @@ export default function NewDevisForm({ clients, nextNumber, userId }: Props) {
       {/* Line items */}
       <div className="mt-4">
         {catalogItems.length > 0 && (
-          <div className="mb-3 rounded-lg border border-[rgba(200,146,74,0.18)] bg-[#FFF7ED] p-3">
+          <div className="mb-3 rounded-lg border border-gold/[0.18] bg-[#FFF7ED] p-3">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
               <label className="flex flex-1 flex-col gap-1.5">
-                <span className="text-[11px] font-semibold text-[#C8924A]">Ajouter un article enregistré</span>
+                <span className="text-[11px] font-semibold text-gold">Ajouter un article enregistré</span>
                 <select
                   className="input bg-white"
                   value={selectedCatalogItem}
@@ -534,7 +539,7 @@ export default function NewDevisForm({ clients, nextNumber, userId }: Props) {
                   ))}
                 </select>
               </label>
-              <p className="pb-2 text-[11px] font-medium text-[#C8924A]">Ajout automatique après sélection.</p>
+              <p className="pb-2 text-[11px] font-medium text-gold">Ajout automatique après sélection.</p>
             </div>
           </div>
         )}
@@ -564,7 +569,7 @@ export default function NewDevisForm({ clients, nextNumber, userId }: Props) {
               </button>
             </div>
             {(line.desc.trim() || Number(line.pu || 0) > 0) && (
-              <button type="button" onClick={() => saveLineAsCatalogItem(line)} className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#C8924A] hover:text-[#C8924A]">
+              <button type="button" onClick={() => saveLineAsCatalogItem(line)} className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-gold hover:text-gold">
                 <Save size={11} /> Enregistrer cette ligne comme article
               </button>
             )}
@@ -572,7 +577,7 @@ export default function NewDevisForm({ clients, nextNumber, userId }: Props) {
         ))}
 
         <button type="button" onClick={() => setLines(p => [...p, emptyLine()])}
-          className="text-[11.5px] text-[#6B7280] hover:text-[#C8924A] bg-none border-none cursor-pointer mt-1 flex items-center gap-1">
+          className="text-[11.5px] text-[#6B7280] hover:text-gold bg-none border-none cursor-pointer mt-1 flex items-center gap-1">
           <Plus size={13} /> Ajouter une ligne
         </button>
       </div>
@@ -637,7 +642,7 @@ export default function NewDevisForm({ clients, nextNumber, userId }: Props) {
             return (
               <div
                 key={template.id}
-                className="group flex cursor-pointer items-start gap-2 rounded-lg border border-[rgba(0,0,0,0.08)] p-2.5 transition-colors hover:border-[rgba(200,146,74,0.42)] hover:bg-[#FFF7ED]"
+                className="group flex cursor-pointer items-start gap-2 rounded-lg border border-[rgba(0,0,0,0.08)] p-2.5 transition-colors hover:border-gold/[0.42] hover:bg-[#FFF7ED]"
                 onClick={() => applyTemplate(template)}
               >
                 <div className="min-w-0 flex-1">

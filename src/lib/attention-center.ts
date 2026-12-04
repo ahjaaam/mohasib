@@ -1,6 +1,7 @@
 import { createClient } from "@/lib/supabase/server";
 import { mergeDashboardDeadlines, parseDeadlineDate, type DashboardDeadline } from "@/lib/dashboard-deadlines";
 import type { GlobalPeriod } from "@/lib/global-period";
+import { getCustomerReceivables } from "@/lib/customer-receivables.server";
 
 export type AttentionItem = {
   id: string;
@@ -30,12 +31,6 @@ export async function getAttentionItems(ownerId: string, period: GlobalPeriod): 
   const now = new Date();
   const today = now.toISOString().slice(0, 10);
 
-  let invoiceQuery = supabase
-    .from("invoices")
-    .select("total, due_date, montant_recu")
-    .eq("user_id", ownerId)
-    .is("dossier_id", null)
-    .in("status", ["sent", "overdue"]);
   let supplierQuery = supabase
     .from("receipts")
     .select("id, status, ocr_data, created_at")
@@ -56,14 +51,13 @@ export async function getAttentionItems(ownerId: string, period: GlobalPeriod): 
     .eq("source", "bank_import");
 
   if (period.start && period.end) {
-    invoiceQuery = invoiceQuery.gte("issue_date", period.start).lte("issue_date", period.end);
     supplierQuery = supplierQuery.gte("created_at", `${period.start}T00:00:00`).lte("created_at", `${period.end}T23:59:59.999Z`);
     pendingReceiptQuery = pendingReceiptQuery.gte("created_at", `${period.start}T00:00:00`).lte("created_at", `${period.end}T23:59:59.999Z`);
     bankTransactionQuery = bankTransactionQuery.gte("date", period.start).lte("date", period.end);
   }
 
   const [invoiceRes, supplierRes, pendingReceiptRes, bankTransactionRes, companyRes, prefsRes] = await Promise.all([
-    invoiceQuery,
+    getCustomerReceivables(),
     supplierQuery,
     pendingReceiptQuery,
     bankTransactionQuery,
@@ -71,11 +65,7 @@ export async function getAttentionItems(ownerId: string, period: GlobalPeriod): 
     supabase.from("user_preferences").select("dashboard_deadlines").eq("user_id", ownerId).maybeSingle(),
   ]);
 
-  const overdueInvoices = (invoiceRes.data ?? []).filter((invoice) => invoice.due_date && invoice.due_date < today);
-  const overdueReceivable = overdueInvoices.reduce(
-    (sum, invoice) => sum + Math.max(Number(invoice.total) - Number(invoice.montant_recu ?? 0), 0),
-    0,
-  );
+  const receivables = invoiceRes.status === "ok" || invoiceRes.status === "empty" ? invoiceRes : null;
   const overdueSuppliers = (supplierRes.data ?? []).filter((item: any) => {
     if (item.ocr_data?.document_type === "avoir" || item.ocr_data?.is_supplier_invoice === false) return false;
     const unpaid = item.ocr_data?.payment_status !== "paid" && item.status !== "paid";
@@ -114,16 +104,19 @@ export async function getAttentionItems(ownerId: string, period: GlobalPeriod): 
   const nextDeadline = deadlines[0];
 
   return [
-    {
+    ...(receivables ? [{
       id: "overdue-client-invoices",
       title: "Factures clients en retard",
-      description: overdueInvoices.length ? `${formatMoney(overdueReceivable)} en retard restent à encaisser.` : "Aucune facture client en retard.",
-      count: overdueInvoices.length,
-      href: "/suivi-paiements",
+      description: receivables.overdue_count ? `${formatMoney(receivables.overdue)} en retard restent à encaisser, après règlements et avoirs liés.` : "Aucune facture client en retard.",
+      count: receivables.overdue_count,
+      href: "/recouvrement",
       actionLabel: "Relancer les clients",
-      severity: "critical",
-      category: "payments",
-    },
+      severity: "critical" as const,
+      category: "payments" as const,
+    }] : invoiceRes.status === "unavailable" ? [{
+      id: "customer-receivables-unavailable", title: "Soldes clients indisponibles", description: invoiceRes.message,
+      count: 1, href: "/recouvrement", actionLabel: "Vérifier les soldes", severity: "warning" as const, category: "payments" as const,
+    }] : []),
     {
       id: "pending-documents",
       title: "Documents à traiter",
@@ -136,7 +129,7 @@ export async function getAttentionItems(ownerId: string, period: GlobalPeriod): 
     },
     {
       id: "unmatched-bank-transactions",
-      title: "Transactions non affectées",
+      title: "Mouvements bancaires à vérifier",
       description: "Mouvements bancaires sans facture ou document associé.",
       count: Math.max(0, bankTransactionIds.length - matchedBankTransactionCount),
       href: "/transactions",
@@ -149,8 +142,8 @@ export async function getAttentionItems(ownerId: string, period: GlobalPeriod): 
       title: "Fournisseurs en retard",
       description: overdueSuppliers.length ? `${formatMoney(overdueSupplierTotal)} en retard restent à payer.` : "Aucune facture fournisseur en retard.",
       count: overdueSuppliers.length,
-      href: "/suivi-paiements",
-      actionLabel: "Voir les échéances",
+      href: "/a-payer",
+      actionLabel: "Voir les factures à payer",
       severity: "critical",
       category: "payments",
     },
@@ -159,8 +152,8 @@ export async function getAttentionItems(ownerId: string, period: GlobalPeriod): 
       title: "Déclaration à préparer",
       description: `${nextDeadline.deadline.title} · ${nextDeadline.days === 0 ? "aujourd’hui" : `dans ${nextDeadline.days} jours`}.`,
       count: 1,
-      href: nextDeadline.deadline.id === "cnss" ? "/paie" : "/tva",
-      actionLabel: "Préparer la déclaration",
+      href: nextDeadline.deadline.link || "/parametres?tab=echeances",
+      actionLabel: "Voir l’échéance",
       severity: nextDeadline.days <= 7 ? "critical" as const : "info" as const,
       category: "declarations" as const,
     }] : []),

@@ -8,6 +8,9 @@ import { authorizePermission } from "@/lib/api-permissions";
 import { requirePlanFeature } from "@/lib/api-plan";
 import { classifyDocumentBeforeOcr } from "@/lib/ocr-engine";
 import { isVerifiedBankStatement } from "@/lib/bank-statement-verification";
+import { importedRunningBalance } from "@/lib/bank-account-workspace";
+import { extractStatementDetails } from "@/lib/bank-statement-details";
+import { normalizeBankMovementDate } from "@/lib/bank-import-verification";
 import { BANK_STATEMENT_PDF_MAX_PAGES, countBankStatementPdfPages } from "@/lib/bank-import-limits";
 import {
   BANK_STATEMENT_PDF_CHUNK_PAGES,
@@ -32,18 +35,6 @@ const NOT_BANK_STATEMENT_ERROR = "Le document n’a pas pu être confirmé comme
 export const maxDuration = 300;
 
 const anthropic = new Anthropic();
-
-function normalizeDate(d: string | null | undefined): string {
-  if (!d) return new Date().toISOString().split("T")[0];
-  if (/^\d{2}\/\d{2}\/\d{4}$/.test(d)) {
-    const [dd, mm, yyyy] = d.split("/");
-    return `${yyyy}-${mm}-${dd}`;
-  }
-  if (/^\d{4}-\d{2}-\d{2}$/.test(d)) return d;
-  const parsed = new Date(d);
-  if (!isNaN(parsed.getTime())) return parsed.toISOString().split("T")[0];
-  return new Date().toISOString().split("T")[0];
-}
 
 function normalizeAmount(v: any): number | null {
   if (v === null || v === undefined || v === "") return null;
@@ -89,7 +80,7 @@ function extractJSON(raw: string): any {
     }
   }
 
-  throw new Error(`JSON_PARSE_FAILED: ${raw.slice(0, 200)}`);
+  throw new Error("JSON_PARSE_FAILED");
 }
 
 const EXTRACTION_PROMPT = `You are an expert at reading Moroccan bank statements (Attijariwafa, CIH, BMCE/Bank of Africa, BCP/Banque Populaire, Société Générale Maroc, BMCI, Al Barid Bank).
@@ -107,6 +98,14 @@ Extract EVERY transaction row visible in this document. Look carefully at every 
 Return ONLY a valid JSON object with this structure (no markdown, no explanation):
 {
   "period": "Month Year in French e.g. Avril 2025",
+  "statement": {
+    "bankName": "bank name as printed, or null",
+    "accountReference": "account number, RIB or IBAN as printed, or null",
+    "currency": "ISO currency code as printed, or null",
+    "openingBalance": "signed numeric opening balance as printed, or null",
+    "closingBalance": "signed numeric closing balance as printed, or null",
+    "closingDate": "statement period end or closing balance date as YYYY-MM-DD, or null"
+  },
   "transactions": [
     {
       "date": "DD/MM/YYYY",
@@ -114,17 +113,19 @@ Return ONLY a valid JSON object with this structure (no markdown, no explanation
       "reference": "reference/operation code if visible, or null",
       "debit": 1500.00,
       "credit": null,
-      "balance": 45000.00,
+      "balance": "signed running balance printed on this row, or null",
       "category": "one allowed category"
     }
   ]
 }
 
 Rules:
+- Extract statement metadata only when visible on the supplied pages. Use separately printed opening and end-of-period ledger balances, keeping their signs. Never substitute an opening balance, available balance, transaction balance, account holder's name, or a value you calculated. Use null for missing information.
 - debit = money OUT (positive number, e.g. 1500.00) — leave null if not a debit
 - credit = money IN (positive number, e.g. 5000.00) — leave null if not a credit
 - Convert "1 500,00" → 1500.00 (remove spaces, replace comma with dot)
 - Convert "1.500,00" → 1500.00 (European thousands dot + comma decimal)
+- Copy the signed running balance from the row when printed. Use null when absent.
 - Include EVERY row with a date and amount — do not omit any
 - Copy description text exactly as shown, including Arabic if present
 - Categorize every transaction from its description and operation context.
@@ -150,7 +151,7 @@ async function callClaude(
   messages: Anthropic.MessageParam[],
   bank?: string,
   context?: { startPage: number; endPage: number; attempt?: number },
-): Promise<{ period: string | null; transactions: any[]; usage: BankStatementTokenUsage }> {
+): Promise<{ period: string | null; statement: StatementDetails; transactions: any[]; usage: BankStatementTokenUsage }> {
   // Inject bank name hint if provided
   const prompt = bank
     ? EXTRACTION_PROMPT.replace("Moroccan bank statements", `Moroccan bank statements — this one is from ${bank}`)
@@ -213,7 +214,21 @@ async function callClaude(
   const rawTxs: any[] = Array.isArray(parsed) ? parsed : (parsed.transactions ?? []);
   const period: string | null = parsed.period ?? null;
 
-  return { period, transactions: rawTxs, usage };
+  return { period, statement: extractStatementDetails(parsed.statement), transactions: rawTxs, usage };
+}
+
+type StatementDetails = ReturnType<typeof extractStatementDetails>;
+
+function combineStatementDetails(results: { statement: StatementDetails }[]): StatementDetails {
+  const closing = results.findLast(result => result.statement.closingBalance !== undefined)?.statement;
+  return {
+    bankName: results.find(result => result.statement.bankName)?.statement.bankName,
+    accountReference: results.find(result => result.statement.accountReference)?.statement.accountReference,
+    currency: results.find(result => result.statement.currency)?.statement.currency,
+    openingBalance: results[0]?.statement.openingBalance,
+    closingBalance: closing?.closingBalance,
+    closingDate: closing?.closingDate ?? results.findLast(result => result.statement.closingDate)?.statement.closingDate,
+  };
 }
 
 async function pdfMessages(bytes: Uint8Array): Promise<Anthropic.MessageParam[]> {
@@ -236,7 +251,7 @@ async function pdfMessages(bytes: Uint8Array): Promise<Anthropic.MessageParam[]>
 async function extractPdfChunk(
   chunk: BankStatementPdfChunk,
   bank?: string,
-): Promise<{ period: string | null; transactions: any[]; calls: number; usage: BankStatementTokenUsage }> {
+): Promise<{ period: string | null; statement: StatementDetails; transactions: any[]; calls: number; usage: BankStatementTokenUsage }> {
   try {
     let lastError: unknown;
     let failedUsage: BankStatementTokenUsage = { inputTokens: 0, outputTokens: 0 };
@@ -282,6 +297,7 @@ async function extractPdfChunk(
     }
     return {
       period: results.find(result => result.period)?.period ?? null,
+      statement: combineStatementDetails(results),
       transactions: results.flatMap(result => result.transactions),
       calls: 1 + results.reduce((total, result) => total + result.calls, 0),
       usage: addTokenUsage(error.usage, ...results.map(result => result.usage)),
@@ -297,6 +313,7 @@ async function extractPdfInChunks(chunks: BankStatementPdfChunk[], bank?: string
   );
   return {
     period: results.find(result => result.period)?.period ?? null,
+    statement: combineStatementDetails(results),
     transactions: results.flatMap(result => result.transactions),
     initialChunkCount: chunks.length,
     aiCallCount: results.reduce((total, result) => total + result.calls, 0),
@@ -325,11 +342,12 @@ function normalizeTxs(rawTxs: any[]): any[] {
 
       const description = String(t.description ?? "").trim() || "Transaction";
       return {
-        date: normalizeDate(t.date),
+        date: normalizeBankMovementDate(t.date),
         description,
         amount,
         category: resolveBankTransactionCategory(t.category, amount, description),
         reference: t.reference ? String(t.reference).trim() : null,
+        balance: importedRunningBalance(t.balance),
       };
     })
     .filter((t) => t.amount !== 0); // drop zero-amount rows (header/footer artifacts)
@@ -374,6 +392,7 @@ export async function POST(req: NextRequest) {
   if (!file) return NextResponse.json({ error: "No file provided" }, { status: 400 });
 
   const bank = (formData.get("bank") as string | null) ?? undefined;
+  const acceptsBalanceOnly = formData.get("treasury") === "true";
 
   if (file.size > 10 * 1024 * 1024) {
     return NextResponse.json({ error: "Fichier trop volumineux. Maximum 10MB." }, { status: 400 });
@@ -422,7 +441,7 @@ export async function POST(req: NextRequest) {
       // Chunks never overlap, so retain identical-looking rows: two legitimate
       // bank operations can have the same date, amount, description, and reference.
       const transactions = normalizeTxs(result.transactions);
-      if (transactions.length === 0) {
+      if (transactions.length === 0 && !(acceptsBalanceOnly && result.statement.closingBalance !== undefined)) {
         return NextResponse.json(
           { error: "Aucune transaction valide détectée. Vérifiez que le document est bien un relevé bancaire ou importez manuellement." },
           { status: 422 },
@@ -441,6 +460,7 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({
         transactions,
         period: result.period,
+        statement: result.statement,
         count: transactions.length,
         processing: {
           pages,
@@ -525,15 +545,9 @@ export async function POST(req: NextRequest) {
       const result = await callClaude(baseMessages, bank);
       period = result.period;
 
-      if (result.transactions.length === 0) {
-        lastError = "Aucune transaction détectée.";
-        if (attempt < MAX_ATTEMPTS) await sleep(1000);
-        continue;
-      }
-
       const transactions = normalizeTxs(result.transactions);
 
-      if (transactions.length === 0) {
+      if (transactions.length === 0 && !(acceptsBalanceOnly && result.statement.closingBalance !== undefined)) {
         lastError = "Aucune transaction valide détectée.";
         if (attempt < MAX_ATTEMPTS) await sleep(1000);
         continue;
@@ -544,7 +558,7 @@ export async function POST(req: NextRequest) {
           fileName: file.name, fileType: file.type, source: "bank_import",
         });
       }
-      return NextResponse.json({ transactions, period, count: transactions.length });
+      return NextResponse.json({ transactions, period, statement: result.statement, count: transactions.length });
 
     } catch (err: any) {
       const msg = err?.message ?? String(err);

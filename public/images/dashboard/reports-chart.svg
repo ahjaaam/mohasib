@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="228" height="192" viewBox="0 0 228 192" fill="none">
+  <defs>
+    <linearGradient id="accent" x1="114" y1="32" x2="114" y2="168" gradientUnits="userSpaceOnUse"><stop stop-color="#A99584"/><stop offset=".55" stop-color="#141204"/><stop offset="1" stop-color="#3D3128"/></linearGradient>
+    <linearGradient id="paper" x1="74" y1="28" x2="156" y2="166" gradientUnits="userSpaceOnUse"><stop stop-color="#F7F3F0"/><stop offset="1" stop-color="#EAE2DC"/></linearGradient>
+    <linearGradient id="light" x1="120" y1="80" x2="178" y2="168" gradientUnits="userSpaceOnUse"><stop stop-color="#F7F3F0"/><stop offset="1" stop-color="#D6CCC3"/></linearGradient>
+    <filter id="shadow" x="12" y="10" width="208" height="180" filterUnits="userSpaceOnUse"><feDropShadow dx="0" dy="4" stdDeviation="4" flood-opacity=".1"/></filter>
+  </defs>
+  <g filter="url(#shadow)">
+    <rect x="39" y="35" width="149" height="124" rx="13" fill="url(#paper)" stroke="#D6CCC3"/>
+    <path d="M54 52h43M54 61h27" stroke="#C3B5A8" stroke-width="3" stroke-linecap="round"/>
+    <path d="M54 139h116M54 115h116M54 91h116" stroke="#D6CCC3"/>
+    <rect x="62" y="112" width="22" height="27" rx="4" fill="url(#accent)"/>
+    <rect x="97" y="95" width="22" height="44" rx="4" fill="url(#accent)"/>
+    <rect x="132" y="77" width="22" height="62" rx="4" fill="url(#accent)"/>
+    <path d="m63 93 33-19 26 4 37-31M146 47h13v13" stroke="#655447" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/>
+    <circle cx="167" cy="136" r="28" fill="url(#accent)" stroke="#8A7767"/>
+    <circle cx="167" cy="136" r="19" fill="url(#light)"/>
+    <path d="M167 117v19h19" fill="#141204"/>
+    <path d="M164 165h-34" stroke="#fff" stroke-opacity=".2"/>
+  </g>
+</svg>

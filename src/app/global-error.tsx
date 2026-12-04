@@ -19,7 +19,7 @@ export default function GlobalError({
 
   return (
     <html lang="fr">
-      <body className="flex min-h-screen items-center justify-center bg-[#FAFAF6] px-6 text-[#0D1526]">
+      <body className="flex min-h-screen items-center justify-center bg-[#FFFFFF] px-6 text-[#0D1526]">
         <main className="max-w-md text-center">
           <h1 className="text-2xl font-bold">Une erreur est survenue</h1>
           <p className="mt-3 text-sm text-gray-600">

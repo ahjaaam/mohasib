@@ -194,7 +194,7 @@ export default function PublicDevisPage() {
 
           {/* Conditions */}
           {data.devis_conditions && (
-            <div className="px-6 py-4 border-b border-[rgba(0,0,0,0.06)] bg-[#FAFAF6]">
+            <div className="px-6 py-4 border-b border-[rgba(0,0,0,0.06)] bg-[#FFFFFF]">
               <p className="text-[10.5px] font-semibold text-[#C8924A] uppercase tracking-[0.6px] mb-1">Conditions</p>
               <p className="text-[12px] text-[#6B7280] whitespace-pre-wrap">{data.devis_conditions}</p>
             </div>

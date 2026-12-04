@@ -4,13 +4,13 @@
 export const DEFAULT_REVENUE_CATEGORY_ACCOUNTS: Record<string, string> = {
   "Ventes": "7111",
   "Marchandises": "7111",
-  "Services": "7131",
-  "Honoraires": "7121",
+  "Services": "7124",
+  "Honoraires": "7124",
   "Travaux": "7141",
   "Loyer reçu": "7382",
   "Remboursement": "7311",
-  "Autre revenu": "7131",
-  "__default": "7131",
+  "Autre revenu": "7124",
+  "__default": "7124",
 };
 
 export const DEFAULT_EXPENSE_CATEGORY_ACCOUNTS: Record<string, string> = {
@@ -75,6 +75,7 @@ export function getAccountLabel(compte: string): string {
     "4456": "État TVA déductible",
     "4481": "Dettes sociales (CNSS)",
     "4491": "Dettes diverses",
+    "4497": "Comptes transitoires ou d’attente – créditeurs",
     "5141": "Banques",
     "5161": "Caisse",
     "6111": "Achats de marchandises",
@@ -107,7 +108,8 @@ export function getAccountLabel(compte: string): string {
     "7119": "RRR accordés sur ventes de marchandises",
     "7121": "Ventes de biens produits",
     "7129": "RRR accordés sur ventes de biens et services produits",
-    "7131": "Ventes de services",
+    "7124": "Ventes de services produits au Maroc",
+    "7131": "Variation des stocks de produits en cours",
     "7141": "Travaux facturés",
     "7311": "Produits financiers",
     "7386": "Escomptes obtenus",

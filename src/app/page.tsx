@@ -6,7 +6,7 @@ import { seoMetadata } from "@/lib/seo";
 
 export const metadata: Metadata = seoMetadata({
   title: "Mohasib AI — Automatisez votre gestion comptable au Maroc",
-  description: "Centralisez vos factures, paiements et notes de frais. Mohasib prépare vos écritures, votre TVA et vos exports pour vous aider à décider plus vite.",
+  description: "Centralisez vos factures, paiements et notes de frais. Mohasib prépare vos écritures et centralise vos documents pour votre comptable.",
   path: "/",
 });
 

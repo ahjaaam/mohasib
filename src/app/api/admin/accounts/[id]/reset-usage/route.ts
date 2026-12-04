@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireAdminApi, logAdminAudit } from "@/lib/admin-api";
 
-const COUNTERS = ["ocr_used_this_month", "trial_invoices_used", "trial_ocr_used", "trial_documents_used", "trial_bank_statements_used", "trial_employees_used", "trial_tva_declarations_used", "trial_dossiers_used", "trial_clients_used", "trial_transactions_used", "trial_accounting_entries_used", "trial_rapprochement_sessions_used", "trial_rapprochement_matches_used"];
+const COUNTERS = ["ocr_used_this_month", "trial_invoices_used", "trial_ocr_used", "trial_documents_used", "trial_bank_statements_used", "trial_employees_used", "trial_tva_declarations_used", "trial_dossiers_used", "trial_clients_used", "trial_transactions_used", "trial_accounting_entries_used"];
 
 export async function POST(_: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;

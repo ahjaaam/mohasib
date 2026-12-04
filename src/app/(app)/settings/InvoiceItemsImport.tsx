@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useRef, useState } from "react";
+import { HStack } from "@astryxdesign/core/Layout";
 import toast from "react-hot-toast";
 import { AlertCircle, CheckCircle2, Download, FileSpreadsheet, Loader2, Upload, X } from "lucide-react";
 import * as XLSX from "xlsx";
@@ -16,6 +17,7 @@ import {
 interface Props {
   userId: string;
   dossierId?: string;
+  compact?: boolean;
   existingNames: string[];
   onImported: () => void | Promise<void>;
 }
@@ -53,7 +55,7 @@ async function readWorkbook(file: File, existingNames: string[]) {
   return parseCatalogImportRows(rows, existingNames);
 }
 
-export default function InvoiceItemsImport({ userId, dossierId, existingNames, onImported }: Props) {
+export default function InvoiceItemsImport({ userId, dossierId, existingNames, onImported, compact = false }: Props) {
   const supabase = useMemo(() => createClient(), []);
   const inputRef = useRef<HTMLInputElement>(null);
   const [open, setOpen] = useState(false);
@@ -138,22 +140,22 @@ export default function InvoiceItemsImport({ userId, dossierId, existingNames, o
         onChange={(event) => selectFile(event.target.files?.[0])}
       />
 
-      <div className="flex flex-wrap gap-2">
-        <button type="button" onClick={downloadTemplate} className="btn inline-flex items-center gap-1.5">
+      <HStack gap={2} wrap="wrap">
+        <button type="button" onClick={downloadTemplate} className={compact ? "workspace-action-outlined inline-flex items-center rounded-lg" : "btn inline-flex items-center gap-1.5"}>
           <Download size={13} /> Télécharger le modèle Excel
         </button>
         <button
           type="button"
           data-auth-required="import articles"
           onClick={() => inputRef.current?.click()}
-          className="btn btn-gold inline-flex items-center gap-1.5"
+          className={compact ? "workspace-action-outlined inline-flex items-center rounded-lg" : "btn btn-gold inline-flex items-center gap-1.5"}
         >
           <Upload size={13} /> Importer un fichier Excel
         </button>
-      </div>
-      <p className="mt-2 text-[11px] text-[#9CA3AF]">
+      </HStack>
+      {!compact && <p className="mt-2 text-[11px] text-[#9CA3AF]">
         Jusqu’à {MAX_CATALOG_IMPORT_ROWS.toLocaleString("fr-MA")} lignes par fichier. Les doublons et les lignes invalides seront ignorés.
-      </p>
+      </p>}
 
       {open && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4" onMouseDown={reset}>
@@ -167,7 +169,7 @@ export default function InvoiceItemsImport({ userId, dossierId, existingNames, o
             <div className="flex items-start justify-between border-b border-black/[0.07] px-5 py-4">
               <div>
                 <h3 id="catalog-import-title" className="flex items-center gap-2 text-[15px] font-semibold text-[#1A1A2E]">
-                  <FileSpreadsheet size={17} className="text-[#C8924A]" /> Importer des articles
+                  <FileSpreadsheet size={17} className="text-gold" /> Importer des articles
                 </h3>
                 <p className="mt-1 text-[11px] text-[#6B7280]">{fileName}</p>
               </div>
@@ -212,7 +214,7 @@ export default function InvoiceItemsImport({ userId, dossierId, existingNames, o
 
                   <div className="overflow-x-auto rounded-xl border border-black/[0.07]">
                     <table className="w-full min-w-[720px] text-left text-[11px]">
-                      <thead className="bg-[#FAFAF6] text-[10px] uppercase tracking-wide text-[#6B7280]">
+                      <thead className="bg-[#FFFFFF] text-[10px] uppercase tracking-wide text-[#6B7280]">
                         <tr>
                           <th className="px-3 py-2">Ligne</th>
                           <th className="px-3 py-2">Article</th>

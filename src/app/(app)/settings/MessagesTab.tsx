@@ -1,5 +1,7 @@
 "use client";
 
+import { VStack } from "@astryxdesign/core/VStack";
+
 import { useState } from "react";
 import { createClient } from "@/lib/supabase/client";
 import toast from "react-hot-toast";
@@ -36,12 +38,13 @@ const VARS = [
 ];
 
 interface Props {
+  onSaved?: () => void;
   userId: string;
   companyId: string | null;
   company: { whatsapp_template?: string | null; email_template?: string | null };
 }
 
-export default function MessagesTab({ userId, companyId, company }: Props) {
+export default function MessagesTab({ userId, companyId, company, onSaved }: Props) {
   const supabase = createClient();
   const [waTpl, setWaTpl] = useState(company.whatsapp_template ?? "");
   const [emailTpl, setEmailTpl] = useState(company.email_template ?? "");
@@ -60,11 +63,12 @@ export default function MessagesTab({ userId, companyId, company }: Props) {
     }).eq("id", companyId);
     setSaving(false);
     if (error) { toast.error("Erreur lors de la sauvegarde"); return; }
+    onSaved?.();
     toast.success("Modèles sauvegardés");
   }
 
   return (
-    <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-6 space-y-8">
+    <VStack as="section" className="space-y-8">
       <div>
         <h2 className="text-[14px] font-semibold text-[#1A1A2E] mb-1">Modèles de messages</h2>
         <p className="text-[12px] text-[#6B7280]">
@@ -73,19 +77,19 @@ export default function MessagesTab({ userId, companyId, company }: Props) {
       </div>
 
       {/* Variable chips */}
-      <div className="p-3.5 bg-[#FAFAF6] border border-[rgba(0,0,0,0.07)] rounded-xl">
+      <VStack as="section" className="border-y border-astryx-border py-3">
         <p className="text-[11px] font-semibold text-[#6B7280] uppercase tracking-wide mb-2.5">Variables disponibles</p>
         <div className="flex flex-wrap gap-1.5">
           {VARS.map(v => (
             <span key={v.key}
-              className="inline-flex items-center gap-1 px-2 py-1 bg-white border border-[rgba(0,0,0,0.1)] rounded-lg text-[11.5px] font-mono text-[#C8924A]"
+              className="inline-flex items-center gap-1 px-2 py-1 bg-white border border-[rgba(0,0,0,0.1)] rounded-lg text-[11.5px] font-mono text-gold"
               title={v.desc}>
               {v.key}
               <span className="text-[10px] text-[#9CA3AF] font-sans">— {v.desc}</span>
             </span>
           ))}
         </div>
-      </div>
+      </VStack>
 
       {/* WhatsApp template */}
       <div>
@@ -103,7 +107,7 @@ export default function MessagesTab({ userId, companyId, company }: Props) {
           onChange={e => setWaTpl(e.target.value)}
           placeholder={WA_DEFAULT}
           rows={9}
-          className="w-full px-3 py-2.5 border border-[rgba(0,0,0,0.12)] rounded-xl text-[12.5px] text-[#1A1A2E] font-mono resize-y focus:outline-none focus:border-[#C8924A] focus:ring-1 focus:ring-[#C8924A]/30 placeholder:text-[#D1D5DB] bg-[#FAFAF6]"
+          className="w-full px-3 py-2.5 border border-[rgba(0,0,0,0.12)] rounded-xl text-[12.5px] text-[#1A1A2E] font-mono resize-y focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold/30 placeholder:text-[#D1D5DB] bg-[#FFFFFF]"
         />
         <p className="text-[11px] text-[#9CA3AF] mt-1.5">
           Ce texte sera pré-rempli dans WhatsApp. Les variables entre <span className="font-mono">{"{{"}…{"}}"}</span> seront remplacées automatiquement.
@@ -126,7 +130,7 @@ export default function MessagesTab({ userId, companyId, company }: Props) {
           onChange={e => setEmailTpl(e.target.value)}
           placeholder={EMAIL_DEFAULT}
           rows={9}
-          className="w-full px-3 py-2.5 border border-[rgba(0,0,0,0.12)] rounded-xl text-[12.5px] text-[#1A1A2E] font-mono resize-y focus:outline-none focus:border-[#C8924A] focus:ring-1 focus:ring-[#C8924A]/30 placeholder:text-[#D1D5DB] bg-[#FAFAF6]"
+          className="w-full px-3 py-2.5 border border-[rgba(0,0,0,0.12)] rounded-xl text-[12.5px] text-[#1A1A2E] font-mono resize-y focus:outline-none focus:border-gold focus:ring-1 focus:ring-gold/30 placeholder:text-[#D1D5DB] bg-[#FFFFFF]"
         />
         <p className="text-[11px] text-[#9CA3AF] mt-1.5">
           La facture PDF sera jointe automatiquement, sans mention de la plateforme.
@@ -138,6 +142,6 @@ export default function MessagesTab({ userId, companyId, company }: Props) {
           {saving ? "Sauvegarde…" : "Sauvegarder"}
         </button>
       </div>
-    </div>
+    </VStack>
   );
 }

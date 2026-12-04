@@ -86,7 +86,7 @@ Le client peut ensuite ajouter des espaces entreprise, des dossiers de cabinet, 
 
 Cette structure nous donne deux voies. Nous pouvons servir directement les entreprises et travailler avec des cabinets qui gèrent plusieurs clients. Un cabinet satisfait peut aider plusieurs entreprises à découvrir la plateforme. Nous devons néanmoins mesurer le coût de vente et d’accompagnement pour chaque canal.
 
-Nous proposons aussi des ressources gratuites, comme la facturation gratuite et Biblio. Elles peuvent aider les entrepreneurs à découvrir Mohasib et à nous faire confiance avant d’avoir besoin d’un système complet. Quand leurs besoins deviennent plus importants, ils peuvent passer aux offres payantes. Les cabinets et professionnels peuvent aussi utiliser ou recommander la solution.
+Nous proposons aussi des ressources gratuites, comme la facturation gratuite. Elles peuvent aider les entrepreneurs à découvrir Mohasib et à nous faire confiance avant d’avoir besoin d’un système complet. Quand leurs besoins deviennent plus importants, ils peuvent passer aux offres payantes. Les cabinets et professionnels peuvent aussi utiliser ou recommander la solution.
 
 La gratuité n’est pas une fin en soi. Elle doit attirer les bons utilisateurs et créer une transition naturelle vers des usages payants. Nous allons mesurer si cela se produit réellement.
 

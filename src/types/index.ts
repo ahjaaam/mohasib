@@ -17,6 +17,8 @@ export interface User {
 }
 
 export interface Client {
+  billing_email?: string | null;
+  invoice_payment_delay?: string | null;
   id: string;
   user_id: string;
   name: string;
@@ -98,7 +100,7 @@ export interface Invoice {
   converted_to_invoice_id?: string | null;
   created_at: string;
   updated_at: string;
-  clients?: Pick<Client, "id" | "name" | "email" | "phone">;
+  clients?: Pick<Client, "id" | "name" | "email" | "phone" | "billing_email">;
 }
 
 export interface AvoirFournisseur {
@@ -129,6 +131,7 @@ export type ReceiptStatus = "pending" | "matched" | "ignored";
 export type ReceiptDocumentArea = "purchase" | "supporting_document" | "unclassified";
 
 export interface OcrData {
+  email_provider?: string | null;
   ocr_section?: "purchases" | "expense_notes" | "unclassified";
   classification_confidence?: "high" | "medium" | "low";
   classification_reason?: string | null;
@@ -177,6 +180,7 @@ export interface Receipt {
   transaction_id: string | null;
   storage_path: string | null;
   file_name: string | null;
+  email_message_id?: string | null;
   mime_type: string | null;
   status: ReceiptStatus;
   document_area: ReceiptDocumentArea;
@@ -220,6 +224,7 @@ export interface Transaction {
   notes: string | null;
   source: TransactionSource;
   workflow_status: TransactionWorkflowStatus;
+  invoice_not_required?: boolean;
   vat_status: TransactionVatStatus;
   counterpart_account?: string | null;
   review_reason?: string | null;
@@ -232,6 +237,11 @@ export interface Transaction {
   tax_amount?: number | null;
   amount_ht?: number | null;
   bank_reference?: string | null;
+  bank_statement_import_id?: string | null;
+  bank_line?: { statement_id: string | null } | null;
+  statement_lines?: { statement_id: string | null }[] | null;
+  statement_account_key?: string | null;
+  statement_balance_after?: number | null;
   fournisseur?: string | null;
   if_fournisseur?: string | null;
   ice_fournisseur?: string | null;

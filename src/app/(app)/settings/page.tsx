@@ -1,41 +1,28 @@
-import { createClient } from "@/lib/supabase/server";
-import SettingsShell from "./SettingsShell";
-import { resolveAccountOwnerId } from "@/lib/account-owner";
-import { getUserAccessProfile } from "@/lib/team";
+import { redirect } from "next/navigation";
+import { Text } from "@astryxdesign/core/Text";
 import AccessRestricted from "@/components/AccessRestricted";
+import { loadWorkspaceSettings } from "@/lib/workspace-settings.server";
+import { WORKSPACE_INTEGRATIONS_PATH } from "@/lib/workspace-integrations";
+import SettingsShell from "./SettingsShell";
 
-export default async function SettingsPage() {
-  const supabase = await createClient();
-  const { data: { user } } = await supabase.auth.getUser();
-  const access = await getUserAccessProfile(user!.id);
-  if (!access.isOwner) return <AccessRestricted backHref="/tableau-de-bord" />;
-
-  const ownerId = await resolveAccountOwnerId(user!.id);
-
-  const [profileRes, companyRes, prefsRes] = await Promise.all([
-    supabase.from("users").select("*").eq("id", user!.id).single(),
-    supabase.from("companies").select("*").eq("user_id", ownerId).single(),
-    supabase.from("user_preferences").select("*").eq("user_id", ownerId).single(),
-  ]);
-
-  if (companyRes.error || !companyRes.data) {
-    return (
-      <div className="rounded-lg border border-red-200 bg-red-50 p-5 text-sm text-red-700">
-        Impossible de charger les paramètres de l&apos;entreprise. Aucune donnée n&apos;a été modifiée.
-        Rechargez la page ou vérifiez l&apos;accès du compte.
-      </div>
-    );
+export default async function SettingsPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
+  const { tab, ...params } = await searchParams;
+  if (tab === "articles") redirect("/stocks");
+  if (tab === "integrations") {
+    const query = new URLSearchParams();
+    for (const [key, value] of Object.entries(params)) {
+      if (Array.isArray(value)) value.forEach(item => query.append(key, item));
+      else if (value !== undefined) query.append(key, value);
+    }
+    redirect(query.size ? `${WORKSPACE_INTEGRATIONS_PATH}?${query}` : WORKSPACE_INTEGRATIONS_PATH);
+  }
+  const result = await loadWorkspaceSettings();
+  if (result.status === 401 || result.status === 403) {
+    return <AccessRestricted backHref="/tableau-de-bord" />;
+  }
+  if (result.status === 500) {
+    return <Text as="p">Impossible de charger les paramètres de l’entreprise. Rechargez la page ou vérifiez l’accès du compte.</Text>;
   }
 
-  return (
-    <SettingsShell
-      userId={user!.id}
-      accountOwnerId={ownerId}
-      userEmail={user!.email ?? ""}
-      companyId={companyRes.data?.id ?? null}
-      profile={profileRes.data ?? {}}
-      company={companyRes.data}
-      prefs={prefsRes.data ?? {}}
-    />
-  );
+  return <SettingsShell {...result.settings} />;
 }

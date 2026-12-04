@@ -46,7 +46,13 @@ export async function POST(req: NextRequest) {
       .in("id", requestedIds);
     if (transactionError) throw transactionError;
 
-    const matchedTransactionIds: string[] = [];
+    const suggestions: Array<{
+      transaction_id: string;
+      document_type: "client_invoice" | "supplier_document";
+      document_id: string;
+      amount: number;
+      reasons: string[];
+    }> = [];
     const authorizedScopes = new Map<string, boolean>();
 
     for (const transaction of transactions ?? []) {
@@ -78,6 +84,7 @@ export async function POST(req: NextRequest) {
         document_type: "client_invoice" | "supplier_document";
         document_id: string;
         amount: number;
+        reasons: string[];
       }> = [];
 
       if (transaction.type === "income") {
@@ -100,6 +107,13 @@ export async function POST(req: NextRequest) {
             document_type: "client_invoice",
             document_id: invoice.id,
             amount: transactionRemaining,
+            reasons: [
+              "Même montant",
+              ...(normalise(invoice.invoice_number).length >= 3
+                && transactionText.includes(normalise(invoice.invoice_number)) ? ["Référence retrouvée"] : []),
+              ...(normalise((invoice.clients as any)?.name).length >= 4
+                && transactionText.includes(normalise((invoice.clients as any)?.name)) ? ["Client reconnu"] : []),
+            ],
           });
         }
       } else {
@@ -124,30 +138,27 @@ export async function POST(req: NextRequest) {
             document_type: "supplier_document",
             document_id: receipt.id,
             amount: transactionRemaining,
+            reasons: [
+              "Même montant",
+              ...(normalise(reference).length >= 3 && transactionText.includes(normalise(reference))
+                ? ["Référence retrouvée"] : []),
+              ...(normalise(supplier).length >= 4 && transactionText.includes(normalise(supplier))
+                ? ["Fournisseur reconnu"] : []),
+            ],
           });
         }
       }
 
       if (candidates.length !== 1) continue;
 
-      const { error: allocationError } = await supabase.rpc("confirm_payment_allocations", {
-        p_transaction_id: transaction.id,
-        p_allocations: candidates,
-        p_match_method: "automatic_exact",
-      });
-      if (!allocationError) {
-        await supabase
-          .from("transactions")
-          .update({ workflow_status: "matched" })
-          .eq("id", transaction.id)
-          .eq("workflow_status", "imported");
-        matchedTransactionIds.push(transaction.id);
-      }
+      suggestions.push({ transaction_id: transaction.id, ...candidates[0] });
     }
 
     return NextResponse.json({
-      matched: matchedTransactionIds.length,
-      transaction_ids: matchedTransactionIds,
+      matched: 0,
+      transaction_ids: [],
+      suggested: suggestions.length,
+      suggestions,
     });
   } catch (error: any) {
     console.error("[payment-allocations auto-match]", error);

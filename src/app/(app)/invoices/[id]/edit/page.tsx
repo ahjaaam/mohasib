@@ -25,7 +25,7 @@ export default async function EditInvoicePage({
     .single();
 
   if (!inv) notFound();
-  if (inv.status !== "draft") redirect(`/factures/${id}`);
+  if (inv.status !== "draft" || inv.project_billing_project_id) redirect(`/factures/${id}`);
 
   const [{ data }, { data: company }] = await Promise.all([
     supabase

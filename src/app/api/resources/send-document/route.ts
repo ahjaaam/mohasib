@@ -95,7 +95,7 @@ export async function POST(req: NextRequest) {
       to: email,
       subject: `Votre document Mohasib AI : ${title}`,
       html: `
-        <div style="font-family:Inter,Arial,sans-serif;background:#F8F8F5;padding:24px;">
+        <div style="font-family:'Plus Jakarta Sans',Arial,sans-serif;background:#F8F8F5;padding:24px;">
           <div style="max-width:580px;margin:0 auto;background:#FFFFFF;border:1px solid rgba(0,0,0,0.08);border-radius:16px;padding:28px;">
             <p style="margin:0 0 8px;color:#C8924A;font-size:12px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;">Mohasib AI</p>
             <h1 style="margin:0 0 14px;color:#0D1526;font-size:24px;line-height:1.3;">Voici votre document</h1>

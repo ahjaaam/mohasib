@@ -63,7 +63,7 @@ function defaultAccessScope(track: TeamData["context"]["track"]): AccessScope {
   return track === "comptable" ? "comptable_pro_only" : "business_only";
 }
 
-export default function TeamTab({ title = "Équipe" }: { title?: string }) {
+export default function TeamTab({ title = "Équipe", flat = false }: { title?: string; flat?: boolean }) {
   const [data, setData] = useState<TeamData | null>(null);
   const [loading, setLoading] = useState(true);
   const [modalOpen, setModalOpen] = useState(false);
@@ -117,7 +117,7 @@ export default function TeamTab({ title = "Équipe" }: { title?: string }) {
         <p className="mx-auto mt-2 max-w-lg text-[12.5px] leading-6 text-[#6B7280]">
           La gestion d'équipe est disponible à partir du plan Business Pro (449 MAD/mois) ou Comptable Pro (599 MAD/mois).
         </p>
-        <Link href={ROUTES.TARIFS} className="mt-5 inline-flex rounded-lg bg-[#C8924A] px-4 py-2.5 text-[12px] font-bold text-white">Voir les plans →</Link>
+        <Link href={ROUTES.TARIFS} className="mt-5 inline-flex rounded-lg bg-gold px-4 py-2.5 text-[12px] font-bold text-white">Voir les plans →</Link>
       </div>
     );
   }
@@ -130,14 +130,14 @@ export default function TeamTab({ title = "Équipe" }: { title?: string }) {
           <h2 className="text-[16px] font-bold text-[#0D1526]">{title}</h2>
           <span className="rounded-full bg-[#0D1526] px-2.5 py-1 text-[10px] font-bold text-white">{data.count} / {data.plan.limit} utilisateurs</span>
         </div>
-        <button data-permission="settings:manage_team" title={limitReached ? `Limite de ${data.plan.limit} utilisateurs atteinte` : undefined} disabled={limitReached} onClick={() => { setEditing(null); setModalOpen(true); }} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-[#C8924A] px-4 text-[12px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-45">
+        <button data-permission="settings:manage_team" title={limitReached ? `Limite de ${data.plan.limit} utilisateurs atteinte` : undefined} disabled={limitReached} onClick={() => { setEditing(null); setModalOpen(true); }} className="inline-flex min-h-10 items-center gap-2 rounded-lg bg-gold px-4 text-[12px] font-bold text-white disabled:cursor-not-allowed disabled:opacity-45">
           <Plus size={15} /> Inviter un membre
         </button>
       </div>
 
-      <div className="overflow-x-auto rounded-xl border border-black/[0.08] bg-white">
+      <div className={flat ? "overflow-x-auto border-y border-astryx-border" : "overflow-x-auto rounded-xl border border-black/[0.08] bg-white"}>
         <table className="w-full min-w-[820px] text-left text-[12px]">
-          <thead className="bg-[#FAFAF6] text-[#6B7280]"><tr>{["Membre", "Rôle", "Accès", "Statut", "Depuis", "Actions"].map(x => <th key={x} className="px-4 py-3 font-semibold">{x}</th>)}</tr></thead>
+          <thead className="bg-[#FFFFFF] text-[#6B7280]"><tr>{["Membre", "Rôle", "Accès", "Statut", "Depuis", "Actions"].map(x => <th key={x} className="px-4 py-3 font-semibold">{x}</th>)}</tr></thead>
           <tbody className="divide-y divide-black/[0.06]">
             <tr>
               <td className="px-4 py-3"><MemberIdentity name={data.owner.full_name} email={data.owner.email} avatarUrl={data.owner.avatar_url} /></td>
@@ -163,14 +163,14 @@ export default function TeamTab({ title = "Équipe" }: { title?: string }) {
                   <div className="flex flex-wrap gap-2">
                     {member.status === "invited" ? (
                       <>
-                        <button data-permission="settings:manage_team" onClick={() => { setEditing(member); setModalOpen(true); }} className="font-semibold text-[#C8924A]">Modifier</button>
-                        <button data-permission="settings:manage_team" onClick={() => resend(member)} className="font-semibold text-[#C8924A]">Renvoyer</button>
-                        <button data-permission="settings:manage_team" onClick={() => { navigator.clipboard.writeText(member.invitation_url || ""); toast.success("Lien copié"); }} className="text-[#C8924A]"><Clipboard size={14} /></button>
+                        <button data-permission="settings:manage_team" onClick={() => { setEditing(member); setModalOpen(true); }} className="font-semibold text-gold">Modifier</button>
+                        <button data-permission="settings:manage_team" onClick={() => resend(member)} className="font-semibold text-gold">Renvoyer</button>
+                        <button data-permission="settings:manage_team" onClick={() => { navigator.clipboard.writeText(member.invitation_url || ""); toast.success("Lien copié"); }} className="text-gold"><Clipboard size={14} /></button>
                         <button data-permission="settings:manage_team" onClick={() => updateStatus(member, "revoked")} className="text-red-600">Annuler</button>
                       </>
                     ) : (
                       <>
-                        <button data-permission="settings:manage_team" onClick={() => { setEditing(member); setModalOpen(true); }} className="font-semibold text-[#C8924A]">Modifier</button>
+                        <button data-permission="settings:manage_team" onClick={() => { setEditing(member); setModalOpen(true); }} className="font-semibold text-gold">Modifier</button>
                         <button data-permission="settings:manage_team" onClick={() => updateStatus(member, member.status === "suspended" ? "active" : "suspended")} className="text-[#6B7280]">{member.status === "suspended" ? "Réactiver" : "Suspendre"}</button>
                         <button data-permission="settings:manage_team" onClick={() => updateStatus(member, "revoked")} className="text-red-600">Révoquer</button>
                       </>
@@ -252,7 +252,7 @@ function MemberModal({
     <div className="fixed inset-0 z-[80] flex items-center justify-center bg-[#0D1526]/45 p-4" onMouseDown={event => { if (event.target === event.currentTarget) onClose(); }}>
       <div className="max-h-[calc(100dvh-24px)] w-full max-w-[680px] overflow-y-auto rounded-xl bg-white p-4 shadow-2xl sm:max-h-[92vh] sm:p-6">
         <div className="flex items-center justify-between"><h3 className="text-[16px] font-bold text-[#0D1526]">{member ? "Modifier le collaborateur" : "Inviter un collaborateur"}</h3><button onClick={onClose}><X size={18} /></button></div>
-        <div className="mt-5 rounded-lg border border-[#C8924A]/30 bg-[#C8924A]/5 px-4 py-3">
+        <div className="mt-5 rounded-lg border border-gold/30 bg-gold/5 px-4 py-3">
           <strong className="text-[12px] text-[#0D1526]">Accès Collaborateur</strong>
           <p className="mt-1 text-[11px] text-[#6B7280]">Le collaborateur travaille sur les mêmes données opérationnelles, sans accès aux paramètres du compte.</p>
         </div>
@@ -272,17 +272,17 @@ function MemberModal({
                     dossier_scope: option.value === "business_only" ? null : current.dossier_scope,
                   }))}
                   className={`flex w-full items-start gap-3 rounded-xl border px-4 py-3 text-left transition ${
-                    selected ? "border-[#C8924A] bg-[#C8924A]/10 shadow-sm" : "border-black/[0.08] bg-white hover:border-[#C8924A]/45"
+                    selected ? "border-gold bg-gold/10 shadow-sm" : "border-black/[0.08] bg-white hover:border-gold/45"
                   }`}
                 >
-                  <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${selected ? "bg-[#C8924A] text-white" : "bg-[#F4F4F1] text-[#6B7280]"}`}>
+                  <span className={`mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg ${selected ? "bg-gold text-white" : "bg-[#F4F4F1] text-[#6B7280]"}`}>
                     <Icon size={16} />
                   </span>
                   <span className="min-w-0">
                     <span className="block text-[12px] font-bold text-[#0D1526]">{option.title}</span>
                     <span className="mt-0.5 block text-[11px] leading-5 text-[#6B7280]">{option.description}</span>
                   </span>
-                  <span className={`ml-auto mt-1 h-4 w-4 shrink-0 rounded-full border ${selected ? "border-[#C8924A] bg-[#C8924A] shadow-[inset_0_0_0_3px_white]" : "border-[#D1D5DB]"}`} />
+                  <span className={`ml-auto mt-1 h-4 w-4 shrink-0 rounded-full border ${selected ? "border-gold bg-gold shadow-[inset_0_0_0_3px_white]" : "border-[#D1D5DB]"}`} />
                 </button>
               );
             })}
@@ -293,7 +293,7 @@ function MemberModal({
             <legend className="text-[12px] font-semibold text-[#374151]">Dossiers pris en charge *</legend>
             <p className="mt-1 text-[11px] leading-5 text-[#6B7280]">Limitez le collaborateur aux dossiers dont il est responsable.</p>
             <div className="mt-2 grid gap-2 sm:grid-cols-2">
-              <label className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 text-[11.5px] font-semibold ${form.dossier_scope === null ? "border-[#C8924A] bg-[#C8924A]/10 text-[#0D1526]" : "border-black/[0.08] text-[#6B7280]"}`}>
+              <label className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 text-[11.5px] font-semibold ${form.dossier_scope === null ? "border-gold bg-gold/10 text-[#0D1526]" : "border-black/[0.08] text-[#6B7280]"}`}>
                 <input
                   type="radio"
                   name="dossier_assignment"
@@ -302,7 +302,7 @@ function MemberModal({
                 />
                 Tous les dossiers
               </label>
-              <label className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 text-[11.5px] font-semibold ${form.dossier_scope !== null ? "border-[#C8924A] bg-[#C8924A]/10 text-[#0D1526]" : "border-black/[0.08] text-[#6B7280]"}`}>
+              <label className={`flex cursor-pointer items-center gap-2 rounded-lg border px-3 py-2.5 text-[11.5px] font-semibold ${form.dossier_scope !== null ? "border-gold bg-gold/10 text-[#0D1526]" : "border-black/[0.08] text-[#6B7280]"}`}>
                 <input
                   type="radio"
                   name="dossier_assignment"
@@ -313,7 +313,7 @@ function MemberModal({
               </label>
             </div>
             {form.dossier_scope !== null && (
-              <div className="mt-3 max-h-52 overflow-y-auto rounded-xl border border-black/[0.08] bg-[#FAFAF6] p-2">
+              <div className="mt-3 max-h-52 overflow-y-auto rounded-xl border border-black/[0.08] bg-[#FFFFFF] p-2">
                 {dossiers.length ? dossiers.map(dossier => (
                   <label key={dossier.id} className="flex cursor-pointer items-center gap-2.5 rounded-lg px-3 py-2 text-[11.5px] text-[#374151] hover:bg-white">
                     <input
@@ -338,7 +338,7 @@ function MemberModal({
 
         <div className="mt-7 flex flex-col-reverse gap-2 border-t border-black/[0.07] pt-4 sm:flex-row sm:justify-between">
           <button onClick={onClose} className="btn btn-outline">Annuler</button>
-          <button disabled={saving || !form.email || (hasComptableAccess && !selectedDossiersValid)} onClick={save} className="rounded-lg bg-[#C8924A] px-4 py-2 text-[12px] font-bold text-white disabled:opacity-50">{saving ? "Enregistrement..." : member ? "Enregistrer" : "Envoyer l'invitation"}</button>
+          <button disabled={saving || !form.email || (hasComptableAccess && !selectedDossiersValid)} onClick={save} className="rounded-lg bg-gold px-4 py-2 text-[12px] font-bold text-white disabled:opacity-50">{saving ? "Enregistrement..." : member ? "Enregistrer" : "Envoyer l'invitation"}</button>
         </div>
       </div>
     </div>
@@ -351,7 +351,7 @@ function MemberIdentity({ name, email, avatarUrl }: { name: string; email: strin
   return <div className="flex items-center gap-2.5"><span className="flex h-8 w-8 shrink-0 items-center justify-center overflow-hidden rounded-full bg-[#0D1526] text-[10px] font-bold text-white">{avatarUrl ? <span className="h-full w-full bg-cover bg-center" style={{ backgroundImage: `url("${avatarUrl}")` }} aria-hidden="true" /> : initials}</span><span><strong className="block text-[12px] text-[#0D1526]">{name || email}</strong>{name && <span className="text-[10px] text-[#9CA3AF]">{email}</span>}</span></div>;
 }
 function Badge({ label, tone }: { label: string; tone: "gold" | "blue" | "gray" }) {
-  const classes = tone === "gold" ? "bg-[#C8924A]/10 text-[#A66F27]" : tone === "blue" ? "bg-blue-50 text-blue-700" : "bg-gray-100 text-gray-600";
+  const classes = tone === "gold" ? "bg-gold/10 text-[#A66F27]" : tone === "blue" ? "bg-blue-50 text-blue-700" : "bg-gray-100 text-gray-600";
   return <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${classes}`}>{label}</span>;
 }
 function scopeLabel(scope: AccessScope) {
@@ -373,7 +373,7 @@ function ScopeBadge({ scope }: { scope: AccessScope }) {
     ? "bg-emerald-50 text-emerald-700"
     : scope === "comptable_pro_only"
       ? "bg-sky-50 text-sky-700"
-      : "bg-[#C8924A]/10 text-[#A66F27]";
+      : "bg-gold/10 text-[#A66F27]";
   return <span className={`rounded-full px-2 py-1 text-[10px] font-bold ${classes}`}>{label}</span>;
 }
 function Status({ status }: { status: Member["status"] | "active" }) {

@@ -1,7 +1,8 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
-import { CalendarDays, Check, ChevronDown } from "lucide-react";
+import { Check } from "lucide-react";
+import { RiArrowDownSLine, RiCalendarFill } from "react-icons/ri";
 import { useRouter } from "next/navigation";
 import { useGlobalPeriod } from "@/hooks/useGlobalPeriod";
 import { globalPeriodLabel, periodForPreset, type GlobalPeriodPreset } from "@/lib/global-period";
@@ -61,19 +62,19 @@ export default function GlobalPeriodSelector({ onOpen, align = "right" }: { onOp
           if (open) setCustomOpen(false);
           setOpen((value) => !value);
         }}
-        className={`app-topbar-period flex h-10 items-center gap-2 border px-2.5 text-[12px] font-semibold transition-colors sm:px-3 ${
-          open ? "border-[#C8924A] bg-[#F7F7F3] text-[#8A5E25]" : "border-transparent bg-[#F7F7F3] text-[#4B5260] hover:text-[#8A5E25]"
+        className={`app-topbar-period flex h-10 items-center gap-2 border px-2.5 text-[12px] font-semibold transition-colors ${
+          open ? "border-black/10 bg-white text-gold" : "border-black/10 bg-white/60 text-[#374151] hover:bg-white hover:text-gold"
         }`}
         aria-label={`Période de travail : ${globalPeriodLabel(period)}`}
         aria-expanded={open}
       >
-        <CalendarDays size={15} />
+        <RiCalendarFill size={17} className="flex-shrink-0" />
         <span className="hidden max-w-[150px] truncate lg:block">{globalPeriodLabel(period)}</span>
-        <ChevronDown size={13} className={`hidden transition-transform lg:block ${open ? "rotate-180" : ""}`} />
+        <RiArrowDownSLine size={18} className={`hidden flex-shrink-0 transition-transform lg:block ${open ? "rotate-180" : ""}`} />
       </button>
 
       {open && (
-        <div className={`absolute top-[calc(100%+9px)] z-50 w-[310px] border border-[#DADAD5] border-t-2 border-t-[#C8924A] bg-white p-2 shadow-[0_18px_42px_rgba(13,21,38,0.15)] ${align === "left" ? "left-0" : "right-0"}`}>
+        <div className={`absolute top-[calc(100%+9px)] z-50 w-[310px] border border-[#DADAD5] border-t-2 border-t-gold bg-white p-2 shadow-[0_18px_42px_rgba(13,21,38,0.15)] ${align === "left" ? "left-0" : "right-0"}`}>
           <div className="px-2 pb-1.5 pt-1 text-[9px] font-bold uppercase tracking-[0.9px] text-[#9A9FA8]">Période de travail</div>
           {PRESETS.map((item) => (
             <button
@@ -83,7 +84,7 @@ export default function GlobalPeriodSelector({ onOpen, align = "right" }: { onOp
               className="flex w-full items-center justify-between px-2 py-2 text-left text-[12.5px] text-[#303644] transition-colors hover:bg-[#F4F3ED]"
             >
               {item.label}
-              {period.preset === item.value && <Check size={14} className="text-[#C8924A]" />}
+              {period.preset === item.value && <Check size={14} className="text-gold" />}
             </button>
           ))}
           <div className="my-1 border-t border-[#ECECE8]" />
@@ -93,16 +94,16 @@ export default function GlobalPeriodSelector({ onOpen, align = "right" }: { onOp
             className="flex w-full items-center justify-between px-2 py-2 text-left text-[12.5px] font-semibold text-[#303644] transition-colors hover:bg-[#F4F3ED]"
           >
             Période personnalisée…
-            {period.preset === "custom" && <Check size={14} className="text-[#C8924A]" />}
+            {period.preset === "custom" && <Check size={14} className="text-gold" />}
           </button>
           {customOpen && (
             <div className="mt-1 border-t border-[#ECECE8] bg-[#FAFAF7] p-2.5">
               <div className="grid grid-cols-2 gap-2">
                 <label className="text-[10px] font-semibold text-[#6B7280]">Du
-                  <input type="date" value={start} onChange={(event) => setStart(event.target.value)} className="mt-1 h-9 w-full border border-[#DADAD5] bg-white px-2 text-[11px] text-[#303644] outline-none focus:border-[#C8924A]" />
+                  <input type="date" value={start} onChange={(event) => setStart(event.target.value)} className="mt-1 h-9 w-full border border-[#DADAD5] bg-white px-2 text-[11px] text-[#303644] outline-none focus:border-gold" />
                 </label>
                 <label className="text-[10px] font-semibold text-[#6B7280]">Au
-                  <input type="date" value={end} onChange={(event) => setEnd(event.target.value)} className="mt-1 h-9 w-full border border-[#DADAD5] bg-white px-2 text-[11px] text-[#303644] outline-none focus:border-[#C8924A]" />
+                  <input type="date" value={end} onChange={(event) => setEnd(event.target.value)} className="mt-1 h-9 w-full border border-[#DADAD5] bg-white px-2 text-[11px] text-[#303644] outline-none focus:border-gold" />
                 </label>
               </div>
               {start && end && start > end && <p className="mt-1.5 text-[10px] text-red-600">La date de fin doit suivre la date de début.</p>}

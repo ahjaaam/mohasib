@@ -1,3 +1,5 @@
+import { AdminError, AdminPagination } from "@/components/admin/AdminPage";
+import { adminPage, adminSearch, ADMIN_PAGE_SIZE } from "@/lib/admin-query";
 import { Download } from "lucide-react";
 import Link from "next/link";
 import { adminContext, formatDate } from "@/lib/admin-data";
@@ -21,17 +23,11 @@ export default async function ResourceLeadsPage({
 }) {
   const filters = await searchParams;
   const { admin } = await adminContext();
-  const { data } = await admin
-    .from("resource_leads")
-    .select("id,email,phone,resource_title,resource_slug,source,utm_source,utm_campaign,created_at")
-    .order("created_at", { ascending: false })
-    .limit(500);
-
-  const q = (filters.q ?? "").toLowerCase();
-  const rows = ((data ?? []) as ResourceLead[]).filter((item) => {
-    const searchable = `${item.email ?? ""} ${item.phone ?? ""} ${item.resource_title ?? ""} ${item.resource_slug ?? ""} ${item.source ?? ""}`.toLowerCase();
-    return !q || searchable.includes(q);
-  });
+  const page = adminPage(filters.page); const q = adminSearch(filters.q);
+  let query = admin.from("resource_leads").select("id,email,phone,resource_title,resource_slug,source,utm_source,utm_campaign,created_at", { count: "exact" }).order("created_at", { ascending: false }).order("id");
+  if (q) query = query.or(`email.ilike.%${q}%,phone.ilike.%${q}%,resource_title.ilike.%${q}%,resource_slug.ilike.%${q}%,source.ilike.%${q}%`);
+  const { data, error, count } = await query.range((page - 1) * ADMIN_PAGE_SIZE, page * ADMIN_PAGE_SIZE - 1);
+  const rows = (data ?? []) as ResourceLead[];
 
   const topResources = rows.reduce<Record<string, number>>((acc, item) => {
     const key = item.resource_title || item.resource_slug || item.source || "Document inconnu";
@@ -44,9 +40,9 @@ export default async function ResourceLeadsPage({
       <div className="mb-5 flex items-end justify-between gap-3">
         <div>
           <h1 className="text-xl font-bold">Leads documents</h1>
-          <p className="mt-1 text-xs text-gray-500">{rows.length} lead(s) capturé(s) via la bibliothèque de documents</p>
+          <p className="mt-1 text-xs text-gray-500">{count ?? 0} lead(s) capturé(s) via la bibliothèque de documents</p>
         </div>
-        <Link href="/api/admin/export/resource-leads" className="inline-flex items-center gap-1.5 rounded border border-black/20 bg-[#FAFAF6] px-3 py-2 text-xs font-semibold shadow-sm hover:bg-[#F0EDE5]">
+        <Link href="/api/admin/export/resource-leads" className="inline-flex items-center gap-1.5 rounded border border-black/20 bg-[#FFFFFF] px-3 py-2 text-xs font-semibold shadow-sm hover:bg-[#F0EDE5]">
           <Download size={13} /> CSV
         </Link>
       </div>
@@ -56,7 +52,7 @@ export default async function ResourceLeadsPage({
           <input name="q" defaultValue={filters.q} placeholder="Rechercher email, téléphone, document, source..." className="input text-xs" />
         </form>
         <section className="rounded-md border border-black/10 bg-white p-3">
-          <h2 className="text-xs font-bold text-[#0D1526]">Top documents</h2>
+          <h2 className="text-xs font-bold text-[#0D1526]">Documents de cette page</h2>
           <div className="mt-2 space-y-1 text-[11px]">
             {Object.entries(topResources).slice(0, 4).map(([title, count]) => (
               <div key={title} className="flex justify-between gap-3">
@@ -69,6 +65,7 @@ export default async function ResourceLeadsPage({
         </section>
       </div>
 
+      {error && <AdminError />}
       <div className="overflow-x-auto rounded-md border border-black/10 bg-white">
         <table className="w-full text-left text-[11px]">
           <thead className="bg-[#F8F8F5] text-gray-500">
@@ -102,6 +99,7 @@ export default async function ResourceLeadsPage({
           </tbody>
         </table>
       </div>
+      {!error && <AdminPagination page={page} total={count ?? 0} base="/admin/leads" filters={filters} />}
     </div>
   );
 }

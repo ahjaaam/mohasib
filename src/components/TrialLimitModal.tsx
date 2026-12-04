@@ -18,14 +18,10 @@ const BODY: Record<TrialFeature, string> = {
   ocr_scans: "Vous avez scanné 10 documents, la limite de votre essai gratuit.",
   documents: "Vous avez archivé 10 documents, la limite de votre essai gratuit.",
   bank_statements: "L'essai gratuit permet d'importer 1 relevé bancaire. Passez à un plan payant pour importer tous vos relevés.",
-  employees: "L'essai gratuit permet de gérer 1 employé. Passez à un plan payant pour votre équipe complète.",
-  tva_declarations: "L'essai gratuit permet de valider 1 déclaration TVA.",
   dossiers: "L'essai gratuit permet de créer 1 dossier client. Passez à un plan Comptable Pro pour en gérer davantage.",
   clients: "L'essai gratuit permet de créer 5 clients. Passez à un plan payant pour gérer toute votre base clients.",
   transactions: "L'essai gratuit permet de créer 20 transactions.",
   accounting_entries: "L'essai gratuit permet de créer 20 écritures comptables.",
-  rapprochement_sessions: "L'essai gratuit permet de lancer 1 rapprochement bancaire.",
-  rapprochement_matches: "L'essai gratuit permet de rapprocher 20 lignes bancaires.",
 };
 
 export default function TrialLimitModal() {
@@ -60,7 +56,7 @@ export default function TrialLimitModal() {
       <div className="w-full max-w-md rounded-xl bg-white p-5 shadow-2xl">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-3">
-            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-[rgba(200,146,74,0.14)] text-[#C8924A]">
+            <div className="flex h-10 w-10 items-center justify-center rounded-lg bg-gold/[0.14] text-gold">
               <Lock size={18} />
             </div>
             <div>

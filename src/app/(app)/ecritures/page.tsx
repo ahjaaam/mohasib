@@ -1,17 +1,22 @@
-import FinanceTracePanel from "@/components/FinanceTracePanel";
-import { loadFinanceTrustReport, readFinancePeriod } from "@/lib/finance/report.server";
 export const dynamic = "force-dynamic";
 
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { resolveAccountOwnerId } from "@/lib/account-owner";
-import { Download, LayoutTemplate } from "lucide-react";
+import { Download } from "lucide-react";
 import EcrituresFilters, { type JournalFilter } from "@/components/EcrituresFilters";
 import EcrituresTable, { type EcritureRow } from "@/components/EcrituresTable";
+import { NAVIGATION_ICONS } from "@/lib/navigation-icons";
 import { formatDateInTimeZone } from "@/lib/dashboard-deadlines";
 import { ledgerMonthWindow, type PilotFinancialReport } from "@/lib/pilot-financial-report";
 import { resolveTeamContext } from "@/lib/team";
+import FinanceTracePanel from "@/components/FinanceTracePanel";
+import { loadFinanceTrustReport, readFinancePeriod } from "@/lib/finance/report.server";
+import { addFinancialDays } from "@/lib/finance/period";
+import { loadCpcReports } from "@/lib/finance/cpc.server";
+import { can } from "@/lib/rbac";
+import CpcDetails from "./CpcDetails";
 
 const JOURNAL_LABELS: Record<JournalFilter, string> = {
   ALL: "Tous les journaux",
@@ -25,14 +30,13 @@ const JOURNAL_LABELS: Record<JournalFilter, string> = {
 export default async function EcrituresPage({
   searchParams,
 }: {
-  searchParams: Promise<{ periode?: string; journal?: string; q?: string; diagnostic?: string; from?: string; until?: string }>;
+  searchParams: Promise<{ periode?: string; journal?: string; q?: string; diagnostic?: string; from?: string; until?: string; vue?: string }>;
 }) {
-  const { periode: periodeParam, journal: journalParam, q, diagnostic, from: traceFrom, until: traceUntil } = await searchParams;
+  const { periode: periodeParam, journal: journalParam, q, diagnostic, from: traceFrom, until: traceUntil, vue } = await searchParams;
   const supabase = await createClient();
   const { data: { user } } = await supabase.auth.getUser();
   if (!user) redirect("/connexion");
   const ownerId = await resolveAccountOwnerId(user.id);
-  const team = await resolveTeamContext(user.id);
 
   const today = formatDateInTimeZone(new Date(), "Africa/Casablanca");
   const { period, from, until } = ledgerMonthWindow(periodeParam, today);
@@ -41,9 +45,23 @@ export default async function EcrituresPage({
   const search = (q ?? "").trim().toLocaleLowerCase("fr");
   const { data: company } = await supabase
     .from("companies")
-    .select("id, raison_sociale")
+    .select("id, raison_sociale, pilot_go_live_date")
     .eq("user_id", ownerId)
     .single();
+
+  if (vue === "cpc") {
+    const interval = readFinancePeriod(traceFrom, traceUntil);
+    const cpcPeriod = interval && interval.until <= addFinancialDays(today, 1)
+      ? { start: interval.from, end: addFinancialDays(interval.until, -1) }
+      : null;
+    const reports = cpcPeriod && company
+      && await can({ userId: user.id, companyId: company.id, scope: "business" }, "accounting", "read")
+      ? await loadCpcReports(supabase, company.id, [cpcPeriod], company.pilot_go_live_date)
+      : null;
+    return <CpcDetails period={cpcPeriod} report={reports?.[0] ?? null} />;
+  }
+
+  const team = await resolveTeamContext(user.id);
   const companyId = team?.companyId ?? company?.id;
   const { data, error } = companyId ? await supabase.rpc("pilot_financial_snapshot", {
     p_company: companyId, p_dossier: null,
@@ -70,8 +88,8 @@ export default async function EcrituresPage({
   return (
     <div>
       <div className="flex items-center gap-2.5 mb-3">
-        <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: "rgba(200,146,74,0.12)" }}>
-          <LayoutTemplate size={18} className="text-[#C8924A]" />
+        <div className="page-title-icon w-9 h-9 flex items-center justify-center flex-shrink-0">
+          <NAVIGATION_ICONS.entries size={18} />
         </div>
         <div>
           <h1 className="text-[18px] font-medium text-[#1A1A2E] leading-none">Écritures</h1>
@@ -100,7 +118,7 @@ export default async function EcrituresPage({
             {JOURNAL_LABELS[journal]}
             <span className="ml-2 text-[11px] text-[#9CA3AF] font-normal capitalize">{periodLabel}</span>
           </span>
-          <Link href="/exports" className="flex items-center gap-1 text-[12px] font-semibold text-[#C8924A] hover:underline">
+          <Link href="/exports" className="flex items-center gap-1 text-[12px] font-semibold text-gold hover:underline">
             <Download size={12} /> Exporter
           </Link>
         </div>

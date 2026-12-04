@@ -61,6 +61,9 @@ export async function POST(request: NextRequest) {
       dossierId,
     });
 
+    const issueDate = extracted?.issueDate;
+    if (!issueDate) return NextResponse.json({ error: "La date de la facture reste à vérifier avant import." }, { status: 422 });
+
     let clientId: string | null = null;
     let clientCreated = false;
     if (extracted?.clientName) {
@@ -105,7 +108,6 @@ export async function POST(request: NextRequest) {
     if (documentError || !document) throw documentError ?? new Error("Document non créé");
     documentId = document.id;
 
-    const issueDate = extracted?.issueDate ?? new Date().toISOString().slice(0, 10);
     const subtotal = extracted?.subtotal ?? 0;
     const taxAmount = extracted?.taxAmount ?? 0;
     const total = extracted?.total ?? subtotal + taxAmount;

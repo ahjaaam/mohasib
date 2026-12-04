@@ -68,7 +68,7 @@ export default function DossierClientAccessSection() {
     <div className="card p-5">
       <div className="flex items-center justify-between mb-4">
         <div className="flex items-center gap-2">
-          <Users size={15} className="text-[#C8924A]" />
+          <Users size={15} className="text-gold" />
           <h2 className="text-[13px] font-semibold text-[#1A1A2E]">Accès client</h2>
         </div>
         {!showForm && (
@@ -82,7 +82,7 @@ export default function DossierClientAccessSection() {
       </p>
 
       {showForm && (
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4 p-3.5 rounded-xl border border-[rgba(0,0,0,0.08)] bg-[#FAFAF6]">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mb-4 p-3.5 rounded-xl border border-[rgba(0,0,0,0.08)] bg-[#FFFFFF]">
           <div className="md:col-span-2">
             <label className="block text-[12px] font-medium text-[#374151] mb-1">Email du client</label>
             <input type="email" className="input" value={email} onChange={e => setEmail(e.target.value)} placeholder="client@exemple.ma" />
@@ -127,7 +127,7 @@ export default function DossierClientAccessSection() {
                     {member.invitation_url && (
                       <button type="button" title="Copier le lien"
                         onClick={() => { navigator.clipboard.writeText(member.invitation_url!); toast.success("Lien copié"); }}
-                        className="text-[#9CA3AF] hover:text-[#C8924A] transition-colors">
+                        className="text-[#9CA3AF] hover:text-gold transition-colors">
                         <Copy size={13} />
                       </button>
                     )}

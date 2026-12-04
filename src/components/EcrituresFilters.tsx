@@ -1,6 +1,8 @@
 "use client";
 
 import { useRouter } from "next/navigation";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Text } from "@astryxdesign/core/Text";
 import type { JournalCode } from "@/types/fiduciaire";
 import { JOURNAL_LABELS as JOURNAL_SHORT_LABELS } from "@/types/fiduciaire";
 
@@ -30,26 +32,22 @@ export default function EcrituresFilters({
   }
 
   return (
-    <div className="flex items-center gap-2">
-      <span className="text-[12px] text-[#6B7280]">Période :</span>
-      <input
-        type="month"
-        defaultValue={period}
-        className="input py-1 text-[12.5px] w-[140px]"
-        onChange={(e) => navigate({ periode: e.target.value })}
-      />
-      <span className="text-[12px] text-[#6B7280]">Journal :</span>
-      <select
-        defaultValue={journal}
-        className="input py-1 text-[12.5px] w-[170px]"
-        onChange={(e) => navigate({ journal: e.target.value })}
-      >
-        {JOURNAL_OPTIONS.map((j) => (
-          <option key={j} value={j}>
-            {j === "ALL" ? "Tous les journaux" : `${j} — ${JOURNAL_SHORT_LABELS[j]}`}
-          </option>
-        ))}
-      </select>
-    </div>
+    <HStack gap={2} vAlign="center" wrap="wrap">
+      <HStack as="label" gap={2} vAlign="center">
+        <Text type="label" size="sm">Période</Text>
+        <input type="month" defaultValue={period} className="input w-36"
+          onChange={(e) => navigate({ periode: e.target.value })} />
+      </HStack>
+      <HStack as="label" gap={2} vAlign="center">
+        <Text type="label" size="sm">Journal</Text>
+        <select defaultValue={journal} className="input w-44" onChange={(e) => navigate({ journal: e.target.value })}>
+          {JOURNAL_OPTIONS.map((j) => (
+            <option key={j} value={j}>
+              {j === "ALL" ? "Tous les journaux" : `${j} — ${JOURNAL_SHORT_LABELS[j]}`}
+            </option>
+          ))}
+        </select>
+      </HStack>
+    </HStack>
   );
 }

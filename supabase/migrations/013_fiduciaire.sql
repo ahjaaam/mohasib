@@ -47,7 +47,7 @@
     creances_clients_initiales      NUMERIC(15,2) DEFAULT 0,
     dettes_fournisseurs_initiales   NUMERIC(15,2) DEFAULT 0,
     statut                          TEXT DEFAULT 'actif',
-    color                           TEXT DEFAULT '#C8924A',
+    color                           TEXT DEFAULT '#c8924a',
     derniere_ecriture               TIMESTAMPTZ,
     notes                           TEXT,
     created_at                      TIMESTAMPTZ DEFAULT NOW(),

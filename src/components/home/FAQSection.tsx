@@ -4,7 +4,7 @@ const questions = [
   {
     question: "Mohasib est-il adapté à la comptabilité marocaine ?",
     answer:
-      "Oui. Mohasib prend en charge les besoins courants des entreprises au Maroc : facturation, écritures comptables, TVA, paie et exports à transmettre à votre comptable.",
+      "Oui. Mohasib prend en charge les besoins courants des entreprises au Maroc : facturation, écritures comptables et exports à transmettre à votre comptable.",
   },
   {
     question: "Comment mes documents arrivent-ils dans Mohasib ?",

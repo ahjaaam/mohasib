@@ -13,12 +13,12 @@ export const metadata: Metadata = seoMetadata({
 
 const cards = [
   {
-    title: "Blog",
-    subtitle: "Des réponses claires aux questions de gestion courantes",
+    title: "Nouveautés",
+    subtitle: "Le produit évolue avec vous",
     description:
-      "Comprenez la TVA, l’IS, la paie, la trésorerie et les obligations fiscales au Maroc grâce à des articles directement applicables.",
-    cta: "Consulter le blog →",
-    href: "/ressources/blog",
+      "Retrouvez les nouvelles fonctionnalités, les améliorations et les actualités de Mohasib, au fil des mises à jour.",
+    cta: "Découvrir les nouveautés →",
+    href: "/nouveautes",
     icon: BookOpen,
   },
   {

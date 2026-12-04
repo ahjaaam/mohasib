@@ -108,7 +108,7 @@ export default function DossierInvoiceSettingsTab({ dossierId, dossier }: Props)
         <div className="flex items-center gap-5">
           <div
             onClick={() => logoRef.current?.click()}
-            className="w-[100px] h-[100px] border-2 border-dashed border-[rgba(0,0,0,0.14)] rounded-xl flex flex-col items-center justify-center cursor-pointer hover:border-[#C8924A] transition-colors bg-[#FAFAF6] flex-shrink-0"
+            className="w-[100px] h-[100px] border-2 border-dashed border-[rgba(0,0,0,0.14)] rounded-xl flex flex-col items-center justify-center cursor-pointer hover:border-gold transition-colors bg-[#FFFFFF] flex-shrink-0"
           >
             {form.logo_url ? (
               <img src={form.logo_url} alt="Logo" className="w-full h-full object-contain rounded-xl p-2" />

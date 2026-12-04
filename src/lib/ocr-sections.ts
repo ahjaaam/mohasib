@@ -39,7 +39,7 @@ export function validateOcrSection(
     return {
       code: "wrong_document_section",
       correctSection: "unclassified",
-      message: "Ce document n’a pas pu être classé avec fiabilité. Il doit rester dans Documents à classer.",
+      message: "Ce document n’a pas pu être classé avec fiabilité. Une vérification est requise dans À faire ensuite.",
     };
   }
 
@@ -47,7 +47,7 @@ export function validateOcrSection(
     return {
       code: "wrong_document_section",
       correctSection: "bank_statements",
-      message: "Ce document est un relevé bancaire. Importez-le depuis Transactions → Importer un relevé bancaire.",
+      message: "Ce document est un relevé bancaire. Importez-le depuis Transactions → Importer un relevé.",
     };
   }
 

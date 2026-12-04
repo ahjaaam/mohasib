@@ -1,6 +1,24 @@
 export type TransactionWorkflowStatus = "imported" | "matched" | "reviewed" | "posted";
 export type TransactionVatStatus = "not_applicable" | "pending_evidence" | "eligible" | "rejected";
 
+export function defaultTransactionReview(transaction: {
+  type: "income" | "expense";
+  vat_status?: TransactionVatStatus | null;
+  review_reason?: string | null;
+}) {
+  const vatStatus: TransactionVatStatus = transaction.type === "expense"
+    && (transaction.vat_status === "eligible" || transaction.vat_status === "rejected")
+    ? transaction.vat_status
+    : "not_applicable";
+  return {
+    vatStatus,
+    reviewReason: transaction.review_reason?.trim()
+      || (transaction.type === "expense" && vatStatus !== "eligible"
+        ? "Comptabilisation du montant total sans déduction distincte."
+        : ""),
+  };
+}
+
 export interface ExplicitVatEvidence {
   totalTtc: number;
   totalHt: number;

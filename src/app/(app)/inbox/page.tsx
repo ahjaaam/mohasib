@@ -1,8 +1,19 @@
 "use client";
 
-import { useEffect, useRef, useState, useCallback } from "react";
+import { Button } from "@astryxdesign/core/Button";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Text } from "@astryxdesign/core/Text";
+import { VStack } from "@astryxdesign/core/VStack";
+import { useWorkspaceState, useWorkspaceDirty } from "@/hooks/useWorkspaceState";
+import OpenWorkspaceTab from "@/components/OpenWorkspaceTab";
+import { GmailLogo, OutlookLogo } from "@/components/IntegrationLogos";
+import Link from "next/link";
+import { supplierSummaries, type SupplierSummary } from "@/lib/supplier-profiles";
+
+import { useEffect, useRef, useState, useCallback, type ReactNode } from "react";
 import { createPortal } from "react-dom";
-import { useRouter } from "next/navigation";
+import { useRouter, usePathname, useSearchParams } from "next/navigation";
+import { WORKSPACE_INTEGRATIONS_PATH } from "@/lib/workspace-integrations";
 import { createClient } from "@/lib/supabase/client";
 import { visibleDocumentAreas } from "@/lib/document-area";
 import type { Receipt, OcrData } from "@/types";
@@ -16,11 +27,12 @@ import {
 } from "@/lib/accounting-engine";
 import { finalizeSupplierCreditNote } from "@/lib/supplier-credit-note-booking-client";
 import { evaluateInvoiceControls, highestInvoiceControlSeverity, type InvoiceControlCheck } from "@/lib/invoice-controls";
-import { Upload, CheckCircle, X, Loader2, Camera, FileText, Eye, Download, Inbox, Mail, RefreshCw, Search, FolderOpen, Clipboard, CalendarDays, AlertCircle, ShieldCheck, UserCheck, Clock3, Building2, Pencil, LayoutGrid, Rows3, ArrowUp, ArrowDown, ChevronLeft, ChevronRight, ChevronDown, Plus, Trash2 } from "lucide-react";
+import { Upload, CheckCircle, X, Loader2, Camera, FileText, Eye, Download, Inbox, Mail, RefreshCw, Search, FolderOpen, Clipboard, CalendarDays, AlertCircle, ShieldCheck, Clock3, Building2, Pencil, LayoutGrid, Rows3, ArrowUp, ArrowDown, ChevronLeft, ChevronRight, ChevronDown, Plus, Trash2, Maximize2, Minimize2 } from "lucide-react";
 import toast from "react-hot-toast";
 import { useAccountOwnerId } from "@/hooks/useAccountOwner";
 import { useGlobalPeriod } from "@/hooks/useGlobalPeriod";
 import { normalizeDocumentType } from "@/lib/document-classification";
+import { NAVIGATION_ICONS } from "@/lib/navigation-icons";
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
 
@@ -106,7 +118,8 @@ function matchesInvoiceSearch(receipt: Receipt, query: string) {
 }
 
 function invoiceSource(receipt: Receipt) {
-  const provider = (receipt.ocr_data as Record<string, unknown>).email_provider;
+  // Reclassified documents may only retain the provider in the email import key.
+  const provider = receipt.ocr_data.email_provider ?? receipt.email_message_id?.split(":", 2)[1];
   return provider === "gmail"
     ? "Gmail"
     : provider === "outlook"
@@ -177,68 +190,6 @@ interface UploadingFile {
   error?: string;
 }
 
-interface SupplierSummary {
-  key: string;
-  name: string;
-  receiptIds: string[];
-  ice: string | null;
-  fiscalId: string | null;
-  rib: string | null;
-  iban: string | null;
-  invoiceCount: number;
-  totalTtc: number;
-  latestDate: string;
-}
-
-function supplierSummaries(receipts: ReceiptWithUrl[], includeNonSupplier = false): SupplierSummary[] {
-  const suppliers = new Map<string, SupplierSummary>();
-
-  for (const receipt of receipts) {
-    if (receipt.status === "ignored" || (!includeNonSupplier && receipt.ocr_data.is_supplier_invoice === false)) continue;
-    const name = (receipt.ocr_data.vendor_name ?? receipt.ocr_data.vendor ?? "").trim();
-    if (!name) continue;
-
-    const normalizedName = name.toLocaleLowerCase("fr").replace(/\s+/g, " ");
-    const ice = receipt.ocr_data.supplier_ice?.trim() || null;
-    const existingEntry = [...suppliers.entries()].find(([, supplier]) =>
-      supplier.key === normalizedName || Boolean(ice && supplier.ice === ice),
-    );
-    const key = existingEntry?.[0] ?? normalizedName;
-    const date = receipt.ocr_data.date ?? receipt.created_at?.slice(0, 10) ?? "";
-    const amount = Math.abs(Number(receipt.ocr_data.amount_ttc ?? receipt.ocr_data.amount ?? 0));
-    const current = existingEntry?.[1];
-
-    if (!current) {
-      suppliers.set(key, {
-        key,
-        name,
-        receiptIds: [receipt.id],
-        ice,
-        fiscalId: receipt.ocr_data.supplier_if?.trim() || null,
-        rib: receipt.ocr_data.supplier_rib?.trim() || null,
-        iban: receipt.ocr_data.supplier_iban?.trim() || null,
-        invoiceCount: 1,
-        totalTtc: amount,
-        latestDate: date,
-      });
-      continue;
-    }
-
-    current.invoiceCount += 1;
-    current.receiptIds.push(receipt.id);
-    current.totalTtc += amount;
-    current.ice ||= ice;
-    current.fiscalId ||= receipt.ocr_data.supplier_if?.trim() || null;
-    current.rib ||= receipt.ocr_data.supplier_rib?.trim() || null;
-    current.iban ||= receipt.ocr_data.supplier_iban?.trim() || null;
-    if (date > current.latestDate) {
-      current.latestDate = date;
-      current.name = name;
-    }
-  }
-
-  return [...suppliers.values()].sort((a, b) => a.name.localeCompare(b.name, "fr"));
-}
 
 
 function initForm(ocr: OcrData, expenseNotes = false, accountingSettings?: AccountingSettings): CardForm {
@@ -260,7 +211,7 @@ function initForm(ocr: OcrData, expenseNotes = false, accountingSettings?: Accou
     : accountingSettings?.expenseCategoryAccounts[category] ?? categoryToCompte[category] ?? accountingSettings?.expenseCategoryAccounts.__default ?? "";
   const compte = expenseNotes && ocr.compte === "6111" ? categoryAccount : ocr.compte ?? categoryAccount;
   const tvaRate = ocr.tva_rate ?? (!expenseNotes && ocr.amount != null ? 20 : null);
-  const invoiceDate = ocr.date ?? new Date().toISOString().split("T")[0];
+  const invoiceDate = ocr.date ?? "";
   const descriptionLower = String(ocr.description ?? "").toLocaleLowerCase("fr");
   const inferredCreditNoteType: SupplierCreditNoteAdjustmentType = ocr.credit_note_adjustment_type
     ?? (descriptionLower.includes("escompte")
@@ -290,32 +241,38 @@ function initForm(ocr: OcrData, expenseNotes = false, accountingSettings?: Accou
 }
 
 const sessionLocalUrls: Record<string, string> = {};
+const invoiceStatusText = "text-[10px] font-semibold underline underline-offset-2";
 
 function ConfidenceBadge({ confidence, overallConfidence }: { confidence?: number | null; overallConfidence?: string | null }) {
   const level = overallConfidence
     ?? (confidence == null ? null : confidence >= 0.8 ? "high" : confidence >= 0.5 ? "medium" : "low");
   if (!level || level === "high") return null;
   if (level === "medium")
-    return <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full bg-[#FEF3C7] text-[#92400E]">Vérifiez manuellement les informations du document</span>;
-  return <span className="text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#991B1B]">Renseignez manuellement les informations du document</span>;
+    return <span className={`${invoiceStatusText} text-[#92400E]`}>Vérifiez manuellement les informations du document</span>;
+  return <span className={`${invoiceStatusText} text-[#991B1B]`}>Renseignez manuellement les informations du document</span>;
 }
 
-function SourceBadge({ provider }: { provider?: string }) {
-  if (provider === "gmail") {
-    return (
-      <span className="inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full bg-[#FEE2E2] text-[#991B1B]">
-        <Mail size={9} /> Gmail
+const sourceBadgeIcons = {
+  Gmail: GmailLogo,
+  Outlook: OutlookLogo,
+  "Email reçu": Mail,
+  "Import manuel": Upload,
+};
+const manualImportLabel = "Importé depuis votre ordinateur";
+
+function SourceBadge({ receipt, expenseNotes = false }: { receipt: Receipt; expenseNotes?: boolean }) {
+  const source = invoiceSource(receipt);
+  if (expenseNotes && source !== "Gmail" && source !== "Outlook") return null;
+
+  const Icon = sourceBadgeIcons[source];
+  return (
+    <span className="table-status-badge table-status-badge--compact shrink-0">
+      <span className="inline-flex items-center gap-1">
+        <Icon size={10} aria-hidden="true" />
+        {source === "Import manuel" ? manualImportLabel : source}
       </span>
-    );
-  }
-  if (provider === "outlook") {
-    return (
-      <span className="inline-flex items-center gap-1 text-[9.5px] font-semibold px-1.5 py-0.5 rounded-full bg-[#DBEAFE] text-[#1E40AF]">
-        <Mail size={9} /> Outlook
-      </span>
-    );
-  }
-  return null;
+    </span>
+  );
 }
 
 function ControlBadge({ checks }: { checks?: InvoiceControlCheck[] }) {
@@ -325,36 +282,28 @@ function ControlBadge({ checks }: { checks?: InvoiceControlCheck[] }) {
   const primaryCheck = relevantChecks[0];
   const details = relevantChecks.map(check => `${check.title} : ${check.message}`).join("\n");
   const extraCount = Math.max(0, relevantChecks.length - 1);
-  if (severity === "critical") {
+  if (severity === "critical" || severity === "warning") {
+    const label = severity === "critical"
+      ? `Anomalie : ${primaryCheck?.title ?? "contrôle bloquant"}`
+      : `À vérifier : ${primaryCheck?.title ?? "informations incomplètes"}`;
     return (
-      <span title={details} className="inline-flex max-w-[260px] items-center gap-1 rounded-full border border-[#E8C98F] bg-[#FFF7E8] px-2 py-0.5 text-[9.5px] font-bold text-[#946323]">
-        <AlertCircle size={10} className="flex-shrink-0" />
-        <span className="truncate">Anomalie : {primaryCheck?.title ?? "contrôle bloquant"}</span>
-        {extraCount > 0 && <span className="flex-shrink-0">+{extraCount}</span>}
+      <span title={details} className={`${invoiceStatusText} max-w-[260px] text-amber-800`}>
+        {label}{extraCount > 0 && ` +${extraCount}`}
       </span>
     );
   }
-  if (severity === "warning") {
-    return (
-      <span title={details} className="inline-flex max-w-[260px] items-center gap-1 rounded-full bg-amber-50 px-2 py-0.5 text-[9.5px] font-bold text-amber-700">
-        <AlertCircle size={10} className="flex-shrink-0" />
-        <span className="truncate">À vérifier : {primaryCheck?.title ?? "informations incomplètes"}</span>
-        {extraCount > 0 && <span className="flex-shrink-0">+{extraCount}</span>}
-      </span>
-    );
-  }
-  return <span className="inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2 py-0.5 text-[9.5px] font-bold text-emerald-700"><ShieldCheck size={10} /> Contrôlé</span>;
+  return <span className={`${invoiceStatusText} text-emerald-700`}>Contrôlé</span>;
 }
 
 function ApprovalBadge({ status }: { status?: Receipt["approval_status"] }) {
   if (!status || status === "not_requested") return null;
   const style = status === "approved"
-    ? "bg-emerald-50 text-emerald-700"
+    ? "text-emerald-700"
     : status === "rejected"
-      ? "bg-red-50 text-red-700"
-      : "bg-blue-50 text-blue-700";
+      ? "text-red-700"
+      : "text-blue-700";
   const label = status === "approved" ? "Validée" : status === "rejected" ? "Refusée" : "Validation en attente";
-  return <span className={`inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[9.5px] font-bold ${style}`}><UserCheck size={10} /> {label}</span>;
+  return <span className={`${invoiceStatusText} ${style}`}>{label}</span>;
 }
 
 // ─── Main ─────────────────────────────────────────────────────────────────────
@@ -371,6 +320,13 @@ export default function InboxPage({
   workspace?: InboxWorkspace;
 } = {}) {
   const isExpenseNotes = workspace === "expenses";
+  const searchParams = useSearchParams();
+  const requestedSupplier = searchParams.get("supplier");
+  const requestedTab = searchParams.get("tab");
+  const requestedView = searchParams.get("view");
+  const requestedDocument = searchParams.get("document_id");
+  const requestedAction = searchParams.get("action");
+  const requestedTransaction = searchParams.get("transaction_id");
   const ownerId = useAccountOwnerId();
   const { period: globalPeriod } = useGlobalPeriod();
   const supabase = createClient();
@@ -379,24 +335,52 @@ export default function InboxPage({
   const [receipts, setReceipts] = useState<ReceiptWithUrl[]>([]);
   const [loading, setLoading] = useState(true);
   const [syncing, setSyncing] = useState(false);
-  const [tab, setTab] = useState<Tab>("pending");
-  const [invoiceSearch, setInvoiceSearch] = useState("");
-  const [invoiceSourceFilter, setInvoiceSourceFilter] = useState("all");
-  const [invoiceDateFrom, setInvoiceDateFrom] = useState("");
-  const [invoiceDateTo, setInvoiceDateTo] = useState("");
-  const [forms, setForms] = useState<Record<string, CardForm>>({});
+  const [tab, setTab] = useWorkspaceState<Tab>("purchases.tab", "pending");
+  useEffect(() => {
+    if (isExpenseNotes) return;
+    if (requestedView === "pending" || requestedView === "matched" || requestedView === "ignored" || requestedView === "suppliers") {
+      setTab(requestedView);
+    } else if (requestedSupplier || requestedTab === "suppliers") {
+      setTab("suppliers");
+    }
+  }, [isExpenseNotes, requestedSupplier, requestedTab, requestedView, setTab]);
+
+  function selectTab(nextTab: Tab) {
+    setTab(nextTab);
+    if (isExpenseNotes || dossierId) return;
+    const url = new URL(window.location.href);
+    url.searchParams.set("view", nextTab);
+    if (url.href !== window.location.href) window.history.replaceState(null, "", url);
+  }
+  const [invoiceSearch, setInvoiceSearch] = useWorkspaceState("purchases.invoiceSearch", "");
+  const [invoiceSourceFilter, setInvoiceSourceFilter] = useWorkspaceState("purchases.invoiceSourceFilter", "all");
+  const [invoiceDateFrom, setInvoiceDateFrom] = useWorkspaceState("purchases.invoiceDateFrom", "");
+  const [invoiceDateTo, setInvoiceDateTo] = useWorkspaceState("purchases.invoiceDateTo", "");
+  const [pendingInvoiceSearch, setPendingInvoiceSearch] = useWorkspaceState("purchases.pendingInvoiceSearch", "");
+  const [pendingInvoiceSourceFilter, setPendingInvoiceSourceFilter] = useWorkspaceState("purchases.pendingInvoiceSourceFilter", "all");
+  const [pendingInvoiceDateFrom, setPendingInvoiceDateFrom] = useWorkspaceState("purchases.pendingInvoiceDateFrom", "");
+  const [pendingInvoiceDateTo, setPendingInvoiceDateTo] = useWorkspaceState("purchases.pendingInvoiceDateTo", "");
+  const [ignoredInvoiceSearch, setIgnoredInvoiceSearch] = useWorkspaceState("purchases.ignoredInvoiceSearch", "");
+  const [ignoredInvoiceSourceFilter, setIgnoredInvoiceSourceFilter] = useWorkspaceState("purchases.ignoredInvoiceSourceFilter", "all");
+  const [ignoredInvoiceDateFrom, setIgnoredInvoiceDateFrom] = useWorkspaceState("purchases.ignoredInvoiceDateFrom", "");
+  const [ignoredInvoiceDateTo, setIgnoredInvoiceDateTo] = useWorkspaceState("purchases.ignoredInvoiceDateTo", "");
+  const [forms, setForms] = useWorkspaceState<Record<string, CardForm>>("purchases.forms", {});
   const [accountingSettings, setAccountingSettings] = useState(() => normalizeAccountingSettings(null));
   const [saving, setSaving] = useState<Set<string>>(new Set());
   const [savingEdits, setSavingEdits] = useState<Set<string>>(new Set());
-  const [dirtyReceipts, setDirtyReceipts] = useState<Set<string>>(new Set());
-  const [dismissing, setDismissing] = useState<Set<string>>(new Set());
+  const [dirtyReceipts, setDirtyReceipts] = useWorkspaceState<Set<string>>("purchases.dirtyReceipts", new Set());
+  useWorkspaceDirty("purchase-edits", dirtyReceipts.size > 0);
+  const [, setDismissing] = useState<Set<string>>(new Set());
   const [deletingReceiptId, setDeletingReceiptId] = useState<string | null>(null);
   const [uploadingFiles, setUploadingFiles] = useState<UploadingFile[]>([]);
-  const [dragOver, setDragOver] = useState(false);
-  const [previewReceipt, setPreviewReceipt] = useState<ReceiptWithUrl | null>(null);
+  const [previewReceipt, setPreviewReceipt] = useWorkspaceState<ReceiptWithUrl | null>("purchases.previewReceipt", null);
+  const [pendingTransactionLink, setPendingTransactionLink] = useState(requestedTransaction);
   const autoOpenedDocumentRef = useRef<string | null>(null);
+  useEffect(() => { autoOpenedDocumentRef.current = null; }, [requestedDocument]);
+  const [dragOver, setDragOver] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
   const cameraInputRef = useRef<HTMLInputElement>(null);
+  const requestedUploadOpenedRef = useRef(false);
 
   const load = useCallback(async () => {
     const { data: { user } } = await supabase.auth.getUser();
@@ -468,21 +452,27 @@ export default function InboxPage({
     if (requestedSearch) setInvoiceSearch(requestedSearch);
   }, []);
 
+  const [appliedPeriod, setAppliedPeriod] = useWorkspaceState("purchases.appliedPeriod", "");
   useEffect(() => {
+    const periodKey = `${globalPeriod.start}:${globalPeriod.end}`;
+    if (appliedPeriod === periodKey) return;
     setInvoiceDateFrom(globalPeriod.start);
     setInvoiceDateTo(globalPeriod.end);
-  }, [globalPeriod.start, globalPeriod.end]);
+    setIgnoredInvoiceDateFrom(globalPeriod.start);
+    setIgnoredInvoiceDateTo(globalPeriod.end);
+    setAppliedPeriod(periodKey);
+  }, [globalPeriod.start, globalPeriod.end, appliedPeriod, setAppliedPeriod, setIgnoredInvoiceDateFrom, setIgnoredInvoiceDateTo, setInvoiceDateFrom, setInvoiceDateTo]);
 
   useEffect(() => {
     if (loading || previewReceipt) return;
-    const documentId = new URLSearchParams(window.location.search).get("document_id");
+    const documentId = requestedDocument;
     if (!documentId || autoOpenedDocumentRef.current === documentId) return;
     const receipt = receipts.find(item => item.id === documentId);
     if (!receipt) return;
     autoOpenedDocumentRef.current = documentId;
     setTab(receipt.status === "matched" ? "matched" : receipt.status === "ignored" ? "ignored" : "pending");
     setPreviewReceipt(receipt);
-  }, [loading, previewReceipt, receipts]);
+  }, [loading, previewReceipt, receipts, requestedDocument, setPreviewReceipt, setTab]);
 
   function closePreview() {
     setPreviewReceipt(null);
@@ -498,6 +488,16 @@ export default function InboxPage({
     document.addEventListener("inbox-upload", handler);
     return () => document.removeEventListener("inbox-upload", handler);
   }, []);
+
+  useEffect(() => {
+    if (!isExpenseNotes || requestedAction !== "upload" || requestedUploadOpenedRef.current) return;
+    requestedUploadOpenedRef.current = true;
+    setTab("pending");
+    fileInputRef.current?.click();
+    const url = new URL(window.location.href);
+    url.searchParams.delete("action");
+    window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+  }, [isExpenseNotes, requestedAction, setTab]);
 
   useEffect(() => {
     if (!previewReceipt) return;
@@ -524,10 +524,17 @@ export default function InboxPage({
         if (!res.ok) throw new Error(json.error ?? "Erreur");
         if (json.quarantined) {
           URL.revokeObjectURL(objectUrl);
-          toast(json.message ?? "Document placé dans Documents à classer.", { icon: "🗂️" });
+          toast(json.message ?? "Document signalé et ajouté à À faire ensuite.", { icon: "🗂️" });
         }
         if (json.receipt?.id) {
           if (!json.quarantined) sessionLocalUrls[json.receipt.id] = objectUrl;
+          if (!json.quarantined && isExpenseNotes && pendingTransactionLink) {
+            const { error: linkError } = await supabase
+              .from("receipts")
+              .update({ transaction_id: pendingTransactionLink })
+              .eq("id", json.receipt.id);
+            if (linkError) throw new Error("Le justificatif a été importé mais n’a pas pu être rattaché au mouvement bancaire.");
+          }
         }
         setUploadingFiles((prev) => prev.map((f) => f.tempId === tempId ? { ...f, state: "done" } : f));
         await load();
@@ -537,6 +544,12 @@ export default function InboxPage({
         setUploadingFiles((prev) => prev.map((f) => f.tempId === tempId ? { ...f, state: "error", error: err.message } : f));
         setTimeout(() => setUploadingFiles((prev) => prev.filter((f) => f.tempId !== tempId)), 4000);
       }
+    }
+    if (pendingTransactionLink) {
+      setPendingTransactionLink(null);
+      const url = new URL(window.location.href);
+      url.searchParams.delete("transaction_id");
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
     }
   }
 
@@ -552,8 +565,8 @@ export default function InboxPage({
         toast.success(`${json.imported} document(s) importé(s)`);
         await load();
       } else if (json.not_connected) {
-        toast("Connectez votre email dans Paramètres → Intégrations", { icon: <Mail size={16} aria-hidden="true" /> });
-        router.push("/parametres?tab=integrations");
+        toast("Connectez votre email dans Accueil → Intégrations", { icon: <Mail size={16} aria-hidden="true" /> });
+        router.push(WORKSPACE_INTEGRATIONS_PATH);
       } else if (json.errors?.length) {
         toast.error(json.errors.join(" "), { duration: 5000 });
       } else {
@@ -749,7 +762,7 @@ export default function InboxPage({
     };
     const confirmedDocumentType = normalizeDocumentType(confirmedOcr.document_type);
     if (confirmedDocumentType === "unknown" || confirmedDocumentType === "other" || confirmedDocumentType === "bank_statement") {
-      toast.error("Ce document doit rester dans Documents à classer tant que son type n’est pas confirmé.");
+      toast.error("Ce document reste signalé dans À faire ensuite tant que son type n’est pas confirmé.");
       setSaving((current) => { const next = new Set(current); next.delete(id); return next; });
       return;
     }
@@ -900,7 +913,7 @@ export default function InboxPage({
     setTab("pending");
   }
 
-  async function deleteIgnoredReceipt(receipt: ReceiptWithUrl) {
+  async function deleteReceipt(receipt: ReceiptWithUrl) {
     if (deletingReceiptId || !window.confirm(`Supprimer définitivement « ${receipt.file_name ?? receipt.ocr_data.vendor_name ?? "Facture"} » et son fichier ?`)) return;
     setDeletingReceiptId(receipt.id);
     try {
@@ -908,6 +921,15 @@ export default function InboxPage({
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error ?? "Suppression impossible");
       setReceipts((current) => current.filter((item) => item.id !== receipt.id));
+      setDirtyReceipts((current) => {
+        const next = new Set(current);
+        next.delete(receipt.id);
+        return next;
+      });
+      if (sessionLocalUrls[receipt.id]) {
+        URL.revokeObjectURL(sessionLocalUrls[receipt.id]);
+        delete sessionLocalUrls[receipt.id];
+      }
       if (previewReceipt?.id === receipt.id) closePreview();
       toast.success("Facture supprimée définitivement");
     } catch (error) {
@@ -964,11 +986,45 @@ export default function InboxPage({
     ...Object.keys(accountingSettings.expenseCategoryAccounts).filter(category => category !== "__default"),
   ]));
   const normalizedInvoiceSearch = invoiceSearch.trim().toLocaleLowerCase("fr");
-  const filteredPending = pending;
+  const normalizedPendingInvoiceSearch = pendingInvoiceSearch.trim().toLocaleLowerCase("fr");
+  const normalizedIgnoredInvoiceSearch = ignoredInvoiceSearch.trim().toLocaleLowerCase("fr");
+  const filteredPending = pending.filter((receipt) => matchesInvoiceFilters(receipt, normalizedPendingInvoiceSearch, pendingInvoiceSourceFilter, pendingInvoiceDateFrom, pendingInvoiceDateTo));
   const filteredMatched = matched.filter((receipt) => matchesInvoiceFilters(receipt, normalizedInvoiceSearch, invoiceSourceFilter, invoiceDateFrom, invoiceDateTo));
-  const filteredIgnored = ignored.filter((receipt) => matchesInvoiceFilters(receipt, normalizedInvoiceSearch, invoiceSourceFilter, invoiceDateFrom, invoiceDateTo));
+  const filteredIgnored = ignored.filter((receipt) => matchesInvoiceFilters(receipt, normalizedIgnoredInvoiceSearch, ignoredInvoiceSourceFilter, ignoredInvoiceDateFrom, ignoredInvoiceDateTo));
   const tabItems = tab === "pending" ? filteredPending : tab === "ignored" ? filteredIgnored : [];
-  const hasActiveInvoiceFilters = tab !== "pending" && Boolean(normalizedInvoiceSearch || invoiceSourceFilter !== "all" || invoiceDateFrom || invoiceDateTo);
+  const activeInvoiceFilters = tab === "pending"
+    ? {
+        search: pendingInvoiceSearch,
+        source: pendingInvoiceSourceFilter,
+        dateFrom: pendingInvoiceDateFrom,
+        dateTo: pendingInvoiceDateTo,
+        setSearch: setPendingInvoiceSearch,
+        setSource: setPendingInvoiceSourceFilter,
+        setDateFrom: setPendingInvoiceDateFrom,
+        setDateTo: setPendingInvoiceDateTo,
+      }
+    : tab === "ignored"
+      ? {
+          search: ignoredInvoiceSearch,
+          source: ignoredInvoiceSourceFilter,
+          dateFrom: ignoredInvoiceDateFrom,
+          dateTo: ignoredInvoiceDateTo,
+          setSearch: setIgnoredInvoiceSearch,
+          setSource: setIgnoredInvoiceSourceFilter,
+          setDateFrom: setIgnoredInvoiceDateFrom,
+          setDateTo: setIgnoredInvoiceDateTo,
+        }
+      : {
+          search: invoiceSearch,
+          source: invoiceSourceFilter,
+          dateFrom: invoiceDateFrom,
+          dateTo: invoiceDateTo,
+          setSearch: setInvoiceSearch,
+          setSource: setInvoiceSourceFilter,
+          setDateFrom: setInvoiceDateFrom,
+          setDateTo: setInvoiceDateTo,
+        };
+  const hasActiveInvoiceFilters = Boolean(activeInvoiceFilters.search.trim() || activeInvoiceFilters.source !== "all" || activeInvoiceFilters.dateFrom || activeInvoiceFilters.dateTo);
   const reviewReceipts = previewReceipt?.status === "pending" && !filteredPending.some((receipt) => receipt.id === previewReceipt.id)
     ? [previewReceipt, ...filteredPending]
     : filteredPending;
@@ -997,16 +1053,42 @@ export default function InboxPage({
     <div>
 
       {/* ─── Page header ─────────────────────────────────────────────────── */}
-      <div className="flex items-center gap-2.5 mb-5">
-        <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: "rgba(200,146,74,0.12)" }}>
-          <Inbox size={18} className="text-[#C8924A]" />
+      <div className="mb-5 flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="page-title-icon flex h-9 w-9 flex-shrink-0 items-center justify-center">
+            {isExpenseNotes
+              ? <NAVIGATION_ICONS.receipts size={18} />
+              : <NAVIGATION_ICONS.purchases size={18} />}
+          </div>
+          <div>
+            <h1 className="text-[18px] font-medium leading-none text-[#1A1A2E]">{isExpenseNotes ? "Notes de frais" : "Achats"}</h1>
+            <p className="mt-0.5 text-[11px] text-[#9CA3AF]">
+              {isExpenseNotes ? "Justificatifs de dépenses — importez, vérifiez et confirmez" : "Factures fournisseurs — importez, vérifiez et confirmez"}
+            </p>
+          </div>
         </div>
-        <div>
-          <h1 className="text-[18px] font-bold text-[#1A1A2E] leading-none">{isExpenseNotes ? "Notes de frais" : "Achats"}</h1>
-          <p className="text-[11px] text-[#9CA3AF] mt-0.5">
-            {isExpenseNotes ? "Justificatifs de dépenses — importez, vérifiez et confirmez" : "Factures fournisseurs — importez, vérifiez et confirmez"}
-          </p>
-        </div>
+
+        {tab === "pending" && !isExpenseNotes && (
+          <div className="flex flex-wrap items-center gap-2 sm:flex-shrink-0 sm:justify-end">
+            <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple className="hidden"
+              onChange={(e) => { if (e.target.files?.length) { handleFiles(e.target.files); e.target.value = ""; } }} />
+            <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden"
+              onChange={(e) => { if (e.target.files?.length) { handleFiles(e.target.files); e.target.value = ""; } }} />
+            {!dossierId && !isExpenseNotes && (
+              <button data-permission="document:create" onClick={handleEmailSync} disabled={syncing}
+                className="workspace-action-filled flex items-center whitespace-nowrap font-medium disabled:opacity-50">
+                <RefreshCw size={13} className={syncing ? "animate-spin" : ""} />
+                {syncing ? "Importation…" : "Importer depuis mes emails"}
+              </button>
+            )}
+            <button id="supplier-invoice-upload" data-permission="document:create" onClick={() => fileInputRef.current?.click()} className="btn workspace-action-outlined">
+              <Upload size={13} /> Importer
+            </button>
+            <button data-permission="document:create" onClick={() => cameraInputRef.current?.click()} className="btn btn-outline lg:hidden">
+              <Camera size={13} /> Prendre une photo
+            </button>
+          </div>
+        )}
       </div>
 
       {/* ─── Section tabs ────────────────────────────────────────────────── */}
@@ -1017,7 +1099,7 @@ export default function InboxPage({
           ...(!isExpenseNotes ? [["suppliers", "Fournisseurs", suppliers.length] as const] : []),
           ["ignored", "Ignorés", ignored.length],
         ] as const).map(([key, label, count]) => (
-          <button key={key} onClick={() => setTab(key)}
+          <button key={key} onClick={() => selectTab(key)}
             className={`tab flex flex-shrink-0 items-center whitespace-nowrap ${tab === key ? "active" : ""}`}>
             {label}
             {count > 0 && (
@@ -1029,54 +1111,91 @@ export default function InboxPage({
         ))}
       </div>
 
+      {/* Each document section keeps its own search and filter bar. */}
+      {tab !== "suppliers" && (
+        <div className="mb-4 flex flex-col gap-2.5 border-y border-black/[0.07] py-2.5 lg:flex-row lg:items-center">
+          <div className="relative min-w-0 flex-1 lg:max-w-[320px]">
+            <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8B929D]" />
+            <input
+              type="search"
+              name={`purchase-${tab}-search`}
+              autoComplete="off"
+              aria-label={isExpenseNotes ? "Rechercher une note de frais" : "Rechercher une facture d’achat"}
+              value={activeInvoiceFilters.search}
+              onChange={(event) => activeInvoiceFilters.setSearch(event.target.value)}
+              onKeyDown={(event) => { if (event.key === "Escape") activeInvoiceFilters.setSearch(""); }}
+              placeholder={isExpenseNotes ? "Commerçant ou n° de document…" : "Fournisseur ou n° de document…"}
+              className="h-9 w-full rounded-lg border border-transparent bg-[#F3F4F5] pl-9 pr-9 text-[11.5px] text-[#1A1A2E] placeholder:text-[#8B929D] hover:bg-[#ECEEF0] focus-visible:border-gold focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/20"
+            />
+            {activeInvoiceFilters.search && (
+              <button type="button" onClick={() => activeInvoiceFilters.setSearch("")} aria-label="Effacer la recherche" className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-[#8B929D] hover:bg-black/[0.05] hover:text-[#374151] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/30">
+                <X size={13} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+
+          <div className="flex flex-wrap items-center gap-1.5 lg:ml-auto lg:flex-nowrap">
+            <select
+              value={activeInvoiceFilters.source}
+              onChange={(event) => activeInvoiceFilters.setSource(event.target.value)}
+              aria-label="Filtrer par source"
+              className="h-9 rounded-lg border border-black/[0.09] bg-white px-2.5 text-[10.5px] text-[#4B5563] shadow-[0_1px_1px_rgba(13,21,38,0.03)] focus-visible:border-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/20"
+            >
+              <option value="all">Toutes les sources</option>
+              <option value="Import manuel">{manualImportLabel}</option>
+              <option>Gmail</option>
+              <option>Outlook</option>
+              <option>Email reçu</option>
+            </select>
+
+            <div className="inline-flex h-9 items-center rounded-lg border border-black/[0.09] bg-white px-2 shadow-[0_1px_1px_rgba(13,21,38,0.03)] focus-within:border-gold focus-within:ring-2 focus-within:ring-gold/20">
+              <CalendarDays size={13} aria-hidden="true" className="mr-1.5 flex-shrink-0 text-[#8B929D]" />
+              <input type="date" name={`purchase-${tab}-date-from`} aria-label="Date de début" value={activeInvoiceFilters.dateFrom} onChange={(event) => activeInvoiceFilters.setDateFrom(event.target.value)} onClick={(event) => event.currentTarget.showPicker?.()} className="invoice-date-input h-8 w-[88px] border-0 bg-transparent px-1 text-[10.5px] tabular-nums text-[#4B5563] focus-visible:outline-none" />
+              <span aria-hidden="true" className="px-0.5 text-[11px] text-[#B1B6BE]">–</span>
+              <input type="date" name={`purchase-${tab}-date-to`} aria-label="Date de fin" value={activeInvoiceFilters.dateTo} onChange={(event) => activeInvoiceFilters.setDateTo(event.target.value)} onClick={(event) => event.currentTarget.showPicker?.()} className="invoice-date-input h-8 w-[88px] border-0 bg-transparent px-1 text-[10.5px] tabular-nums text-[#4B5563] focus-visible:outline-none" />
+            </div>
+
+            {hasActiveInvoiceFilters && (
+              <button type="button" onClick={() => { activeInvoiceFilters.setSearch(""); activeInvoiceFilters.setSource("all"); activeInvoiceFilters.setDateFrom(""); activeInvoiceFilters.setDateTo(""); }} aria-label="Effacer tous les filtres" title="Effacer les filtres" className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-[#7B828D] hover:bg-[#F1F2F4] hover:text-[#20252D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/30">
+                <X size={14} aria-hidden="true" />
+              </button>
+            )}
+          </div>
+        </div>
+      )}
+
       {/* ─── Upload zone (À traiter only) ────────────────────────────────── */}
       {tab === "pending" && (
         <>
-          <div
-            className={`mb-4 border-2 bg-white px-4 py-3.5 transition-all ${dragOver ? "border-[#C8924A] bg-[rgba(200,146,74,0.04)]" : "border-dashed border-[#D1D5DB]"}`}
-            style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.06)" }}
-            onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={(e) => { e.preventDefault(); setDragOver(false); if (e.dataTransfer.files.length) handleFiles(e.dataTransfer.files); }}
-          >
-            <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple className="hidden"
-              onChange={(e) => { if (e.target.files?.length) { handleFiles(e.target.files); e.target.value = ""; } }} />
-            <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden"
-              onChange={(e) => { if (e.target.files?.length) { handleFiles(e.target.files); e.target.value = ""; } }} />
-
-            <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
-              <div className="min-w-0 text-left">
-                <div className="mb-0.5 text-[13.5px] font-semibold text-[#1A1A2E]">
-                  {isExpenseNotes ? "Importez vos notes de frais" : "Importez vos factures fournisseurs"}
+          {isExpenseNotes && (
+            <div
+              className={`mb-4 border-2 bg-white px-4 py-3.5 transition-all ${dragOver ? "border-gold bg-gold/[0.04]" : "border-dashed border-[#D1D5DB]"}`}
+              style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.06)" }}
+              onDragOver={(event) => { event.preventDefault(); setDragOver(true); }}
+              onDragLeave={() => setDragOver(false)}
+              onDrop={(event) => { event.preventDefault(); setDragOver(false); if (event.dataTransfer.files.length) handleFiles(event.dataTransfer.files); }}
+            >
+              <input ref={fileInputRef} type="file" accept="image/jpeg,image/png,image/webp,application/pdf" multiple className="hidden"
+                onChange={(e) => { if (e.target.files?.length) { handleFiles(e.target.files); e.target.value = ""; } }} />
+              <input ref={cameraInputRef} type="file" accept="image/*" capture="environment" className="hidden"
+                onChange={(e) => { if (e.target.files?.length) { handleFiles(e.target.files); e.target.value = ""; } }} />
+              <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
+                <div className="min-w-0 text-left">
+                  <div className="mb-0.5 text-[13.5px] font-semibold text-[#1A1A2E]">Importez vos notes de frais</div>
+                  <div className="text-[11.5px] text-[#8A909B]">L’IA dédiée aux notes de frais extrait le commerçant, le montant payé, la TVA visible et la date.</div>
+                  <div className="mt-1 text-[10px] text-[#A1A6B0]">JPG · PNG · PDF · WebP · 10 Mo max · Import multiple</div>
                 </div>
-                <div className="text-[11.5px] text-[#8A909B]">
-                  {isExpenseNotes
-                    ? "L’IA dédiée aux notes de frais extrait le commerçant, le montant payé, la TVA visible et la date."
-                    : "L’IA extrait automatiquement le fournisseur, le montant, la TVA et la date."}
-                </div>
-                <div className="mt-1 text-[10px] text-[#A1A6B0]">JPG · PNG · PDF · WebP · 10 Mo max · Import multiple</div>
-              </div>
-
-              <div className="flex flex-wrap gap-2 lg:flex-shrink-0 lg:justify-end">
-                {!dossierId && !isExpenseNotes && (
-                  <button data-permission="document:create" onClick={handleEmailSync} disabled={syncing}
-                    className="flex items-center gap-1.5 whitespace-nowrap px-3.5 py-2 text-[12px] font-medium transition-colors disabled:opacity-50"
-                    style={{ backgroundColor: "#0D1526", color: "#fff", border: "none" }}>
-                    <RefreshCw size={13} className={syncing ? "animate-spin" : ""} />
-                    {syncing ? "Importation…" : "Importer depuis mes emails"}
+                <div className="flex flex-wrap gap-2 lg:flex-shrink-0 lg:justify-end">
+                  <button data-permission="document:create" onClick={() => fileInputRef.current?.click()} className="btn workspace-action-outlined">
+                    <Upload size={13} /> Importer
                   </button>
-                )}
-                <button data-permission="document:create" onClick={() => fileInputRef.current?.click()}
-                  className="btn btn-outline">
-                  <Upload size={13} /> Importer des documents
-                </button>
-                <button data-permission="document:create" onClick={() => cameraInputRef.current?.click()}
-                  className="btn btn-outline lg:hidden">
-                  <Camera size={13} /> Prendre une photo
-                </button>
+                  <button data-permission="document:create" onClick={() => cameraInputRef.current?.click()} className="btn btn-outline lg:hidden">
+                    <Camera size={13} /> Prendre une photo
+                  </button>
+                </div>
               </div>
             </div>
-          </div>
+          )}
 
           {/* In-progress uploads */}
           {uploadingFiles.length > 0 && (
@@ -1086,11 +1205,11 @@ export default function InboxPage({
                   <div className="w-10 h-10 rounded-lg bg-[#F3F4F6] flex items-center justify-center flex-shrink-0">
                     {f.state === "error" ? <X size={16} className="text-[#DC2626]" />
                       : f.state === "done" ? <CheckCircle size={16} className="text-[#059669]" />
-                      : <Loader2 size={16} className="animate-spin text-[#C8924A]" />}
+                      : <Loader2 size={16} className="animate-spin text-gold" />}
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="text-[12.5px] font-medium text-[#1A1A2E] truncate">{f.name}</div>
-                    <div className={`text-[11px] mt-0.5 ${f.state === "error" ? "text-[#DC2626]" : f.state === "done" ? "text-[#059669]" : "text-[#C8924A]"}`}>
+                    <div className={`text-[11px] mt-0.5 ${f.state === "error" ? "text-[#DC2626]" : f.state === "done" ? "text-[#059669]" : "text-gold"}`}>
                       {f.state === "uploading" && <span className="inline-flex items-center gap-1"><Upload size={11} /> Envoi en cours...</span>}
                       {f.state === "processing" && <span className="inline-flex items-center gap-1"><Search size={11} /> Extraction IA...</span>}
                       {f.state === "done" && (
@@ -1103,7 +1222,7 @@ export default function InboxPage({
                   </div>
                   {f.state === "processing" && (
                     <div className="w-24 h-1 bg-[#F3F4F6] rounded-full overflow-hidden flex-shrink-0">
-                      <div className="h-full bg-[#C8924A] rounded-full animate-pulse" style={{ width: "65%" }} />
+                      <div className="h-full bg-gold rounded-full animate-pulse" style={{ width: "65%" }} />
                     </div>
                   )}
                 </div>
@@ -1112,44 +1231,6 @@ export default function InboxPage({
           )}
 
         </>
-      )}
-
-      {/* ─── Invoice search ─────────────────────────────────────────────── */}
-      {(tab === "matched" || tab === "ignored") && (
-        <div className="mb-4 border border-[rgba(0,0,0,0.08)] bg-white p-3.5">
-          <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-[minmax(220px,1fr)_150px_145px_145px]">
-            <label className="relative">
-              <Search size={14} className="absolute left-3 top-1/2 -translate-y-1/2 text-[#9CA3AF]" aria-hidden="true" />
-              <input
-                type="search"
-                className="input w-full pl-9 pr-9"
-                value={invoiceSearch}
-                onChange={(event) => setInvoiceSearch(event.target.value)}
-                placeholder={isExpenseNotes ? "Commerçant, fichier, référence…" : "Fournisseur, fichier, référence…"}
-                aria-label={isExpenseNotes ? "Rechercher dans les notes de frais" : "Rechercher dans les factures d'achat"}
-              />
-              {invoiceSearch && (
-                <button
-                  type="button"
-                  onClick={() => setInvoiceSearch("")}
-                  className="absolute right-2 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center text-[#9CA3AF] transition-colors hover:text-[#1A1A2E]"
-                  aria-label="Effacer la recherche"
-                >
-                  <X size={13} aria-hidden="true" />
-                </button>
-              )}
-            </label>
-            <select className="input" value={invoiceSourceFilter} onChange={(event) => setInvoiceSourceFilter(event.target.value)} aria-label="Filtrer par source">
-              <option value="all">Toutes les sources</option>
-              <option>Import manuel</option>
-              <option>Gmail</option>
-              <option>Outlook</option>
-              <option>Email reçu</option>
-            </select>
-            <input aria-label="Date de début" type="date" className="input" value={invoiceDateFrom} onChange={(event) => setInvoiceDateFrom(event.target.value)} />
-            <input aria-label="Date de fin" type="date" className="input" value={invoiceDateTo} onChange={(event) => setInvoiceDateTo(event.target.value)} />
-          </div>
-        </div>
       )}
 
       {/* ─── Loading ─────────────────────────────────────────────────────── */}
@@ -1201,7 +1282,7 @@ export default function InboxPage({
                 <code className="flex-1 text-[12px] font-mono text-[#1A1A2E] text-left truncate">{inboxEmail}</code>
                 <button
                   onClick={() => { navigator.clipboard.writeText(inboxEmail); import("react-hot-toast").then(m => m.default.success("Adresse copiée !")); }}
-                  className="flex-shrink-0 text-[11px] font-medium text-[#C8924A] hover:text-[#A87040] transition-colors"
+                  className="flex-shrink-0 text-[11px] font-medium text-gold hover:text-[#A87040] transition-colors"
                 >
                   <span className="inline-flex items-center gap-1"><Clipboard size={12} /> Copier</span>
                 </button>
@@ -1234,7 +1315,7 @@ export default function InboxPage({
         <div className="flex flex-col gap-3">
           {tabItems.map((r) =>
             tab === "pending" ? (
-              <ReceiptCard
+              <PurchaseReviewWorkspace
                 key={r.id}
                 receipt={r}
                 suppliers={suppliers}
@@ -1244,13 +1325,21 @@ export default function InboxPage({
                 saving={saving.has(r.id)}
                 savingEdits={savingEdits.has(r.id)}
                 hasUnsavedChanges={dirtyReceipts.has(r.id)}
-                dismissing={dismissing.has(r.id)}
-                previewing={previewReceipt?.id === r.id}
                 onFormChange={(field, val) => updateForm(r.id, field, val)}
                 onConfirm={() => confirmReceipt(r.id)}
                 onSave={() => saveReceiptEdits(r.id)}
                 onIgnore={() => ignoreReceipt(r.id)}
-                onPreview={() => setPreviewReceipt(previewReceipt?.id === r.id ? null : r)}
+                onClose={() => {}}
+                onPrevious={() => {}}
+                onNext={() => {}}
+                hasPrevious={false}
+                hasNext={false}
+                position={1}
+                total={1}
+                inline
+                onOpenFullScreen={() => setPreviewReceipt(r)}
+                onDelete={isExpenseNotes ? undefined : () => deleteReceipt(r)}
+                deleting={deletingReceiptId === r.id}
                 expenseNotes={isExpenseNotes}
                 categoryOptions={categoryOptions}
               />
@@ -1258,10 +1347,11 @@ export default function InboxPage({
               <ProcessedCard
                 key={r.id}
                 receipt={r}
+                expenseNotes={isExpenseNotes}
                 previewing={previewReceipt?.id === r.id}
                 deleting={deletingReceiptId === r.id}
                 onRecover={() => recoverReceipt(r.id)}
-                onDelete={isExpenseNotes ? undefined : () => deleteIgnoredReceipt(r)}
+                onDelete={isExpenseNotes ? undefined : () => deleteReceipt(r)}
                 onPreview={() => setPreviewReceipt(previewReceipt?.id === r.id ? null : r)}
               />
             )
@@ -1330,12 +1420,19 @@ function supplierInitials(name: string) {
 
 function SuppliersView({ suppliers, receipts, onSaved }: { suppliers: SupplierSummary[]; receipts: ReceiptWithUrl[]; onSaved: () => Promise<void> }) {
   const supabase = createClient();
-  const [search, setSearch] = useState("");
-  const [sortKey, setSortKey] = useState<SupplierSortKey>("name");
-  const [sortAscending, setSortAscending] = useState(true);
-  const [viewMode, setViewMode] = useState<SupplierViewMode>("rows");
-  const [editingKey, setEditingKey] = useState<string | null>(null);
-  const [editForm, setEditForm] = useState<SupplierCoordinatesForm>({ ice: "", fiscalId: "", rib: "", iban: "" });
+  const pathname = usePathname();
+  const requestedSupplier = useSearchParams().get("supplier") ?? "";
+  const [search, setSearch] = useWorkspaceState("purchases.search", requestedSupplier);
+  const [sortKey, setSortKey] = useWorkspaceState<SupplierSortKey>("purchases.sortKey", "name");
+  const [sortAscending, setSortAscending] = useWorkspaceState("purchases.sortAscending", true);
+  const [viewMode, setViewMode] = useWorkspaceState<SupplierViewMode>("purchases.viewMode", "rows");
+  const [editingKey, setEditingKey] = useWorkspaceState<string | null>("supplier.editingKey", null);
+  const [editForm, setEditForm] = useWorkspaceState<SupplierCoordinatesForm>("supplier.editForm", { ice: "", fiscalId: "", rib: "", iban: "" });
+  const originalSupplier = suppliers.find(supplier => supplier.key === editingKey);
+  useWorkspaceDirty("supplier-coordinates", Boolean(originalSupplier && (
+    editForm.ice !== (originalSupplier.ice ?? "") || editForm.fiscalId !== (originalSupplier.fiscalId ?? "")
+    || editForm.rib !== (originalSupplier.rib ?? "") || editForm.iban !== (originalSupplier.iban ?? "")
+  )));
   const [savingSupplier, setSavingSupplier] = useState(false);
   const normalizedSearch = search.trim().toLocaleLowerCase("fr");
   const filtered = normalizedSearch
@@ -1413,19 +1510,28 @@ function SuppliersView({ suppliers, receipts, onSaved }: { suppliers: SupplierSu
 
   return (
     <div className="space-y-4">
-      <div className="flex flex-col gap-3 lg:flex-row lg:items-center">
-        <div className="relative w-full lg:max-w-[390px] lg:flex-none">
-          <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8A909B]" />
+      <div className="flex flex-col gap-2.5 border-y border-black/[0.07] py-2.5 xl:flex-row xl:items-center">
+        <div className="relative min-w-0 flex-1 xl:max-w-[320px]">
+          <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8B929D]" />
           <input
+            type="search"
+            name="supplier-search"
+            autoComplete="off"
+            aria-label="Rechercher un fournisseur"
             value={search}
             onChange={(event) => setSearch(event.target.value)}
-            className="input w-full pl-9"
+            onKeyDown={(event) => { if (event.key === "Escape") setSearch(""); }}
+            className="h-9 w-full rounded-lg border border-transparent bg-[#F3F4F5] pl-9 pr-9 text-[11.5px] text-[#1A1A2E] placeholder:text-[#8B929D] hover:bg-[#ECEEF0] focus-visible:border-gold focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/20"
             placeholder="Rechercher un fournisseur, ICE, IF ou RIB…"
           />
+          {search && (
+            <button type="button" onClick={() => setSearch("")} aria-label="Effacer la recherche" className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-[#8B929D] hover:bg-black/[0.05] hover:text-[#374151] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/30">
+              <X size={13} aria-hidden="true" />
+            </button>
+          )}
         </div>
 
-        <div className="flex min-w-0 flex-1 flex-wrap items-center gap-2">
-          <span className="text-[11px] font-semibold uppercase tracking-[0.5px] text-[#6B7280]">Trier par</span>
+        <div role="group" aria-label="Trier les fournisseurs" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
           {([
             ["name", "Nom"],
             ["total", "Total achats"],
@@ -1439,18 +1545,22 @@ function SuppliersView({ suppliers, receipts, onSaved }: { suppliers: SupplierSu
                 key={key}
                 type="button"
                 onClick={() => selectSort(key)}
-                className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-semibold transition ${active ? "border-[#C8924A]/40 bg-[#FFF7ED] text-[#C8924A]" : "border-[rgba(0,0,0,0.16)] bg-[#FAFAF6] text-[#6B7280] shadow-[0_1px_2px_rgba(13,21,38,0.05)] hover:border-[#C8924A]/30 hover:bg-[#F0EDE5] hover:text-[#C8924A]"}`}
+                aria-pressed={active}
+                className={`flex h-8 flex-shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/30 ${active ? "bg-[#20252D] text-white" : "text-[#626975] hover:bg-[#F1F2F4] hover:text-[#20252D]"}`}
               >
                 {label}
-                {active && <SortIcon size={11} />}
+                {active && <SortIcon size={10} className="text-white/65" aria-hidden="true" />}
               </button>
             );
           })}
-          <div className="ui-control ml-auto flex h-8 items-center border border-[rgba(0,0,0,0.16)] bg-[#F1F2F3] p-0.5" aria-label="Mode d’affichage">
-            <button type="button" onClick={() => setViewMode("cards")} aria-label="Afficher en cartes" aria-pressed={viewMode === "cards"} title="Vue cartes" className={`flex h-7 w-8 items-center justify-center transition-colors ${viewMode === "cards" ? "bg-white text-[#C8924A] shadow-sm" : "text-[#777E8B] hover:text-[#1A1A2E]"}`}>
+        </div>
+
+        <div className="flex items-center xl:ml-auto">
+          <div className="flex h-9 items-center rounded-lg border border-black/[0.09] bg-[#F1F2F3] p-0.5 shadow-[0_1px_1px_rgba(13,21,38,0.03)]" aria-label="Mode d’affichage">
+            <button type="button" onClick={() => setViewMode("cards")} aria-label="Afficher en cartes" aria-pressed={viewMode === "cards"} title="Vue cartes" className={`flex h-8 w-9 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/30 ${viewMode === "cards" ? "bg-white text-gold shadow-sm" : "text-[#777E8B] hover:text-[#1A1A2E]"}`}>
               <LayoutGrid size={14} />
             </button>
-            <button type="button" onClick={() => setViewMode("rows")} aria-label="Afficher horizontalement" aria-pressed={viewMode === "rows"} title="Vue horizontale" className={`flex h-7 w-8 items-center justify-center transition-colors ${viewMode === "rows" ? "bg-white text-[#C8924A] shadow-sm" : "text-[#777E8B] hover:text-[#1A1A2E]"}`}>
+            <button type="button" onClick={() => setViewMode("rows")} aria-label="Afficher horizontalement" aria-pressed={viewMode === "rows"} title="Vue horizontale" className={`flex h-8 w-9 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/30 ${viewMode === "rows" ? "bg-white text-gold shadow-sm" : "text-[#777E8B] hover:text-[#1A1A2E]"}`}>
               <Rows3 size={14} />
             </button>
           </div>
@@ -1464,14 +1574,16 @@ function SuppliersView({ suppliers, receipts, onSaved }: { suppliers: SupplierSu
           {displayedSuppliers.map((supplier) => (
             <div
               key={supplier.key}
-              className={`client-card group relative flex flex-col overflow-hidden !p-0 transition-all hover:border-[#C8924A]/40 ${viewMode === "rows" ? "md:flex-row md:items-stretch" : ""}`}
+              className={`client-card group relative flex flex-col overflow-hidden !p-0 transition-all hover:border-gold/40 ${viewMode === "rows" ? "md:flex-row md:items-stretch" : ""}`}
             >
+              <Link href={`${pathname.replace(/\/(?:achats|inbox)$/, "/achats")}/fournisseurs/${supplier.receiptIds[0]}`} aria-label={`Voir la fiche de ${supplier.name}`} className="absolute inset-0 z-[1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gold" />
               <div className={`flex min-w-0 gap-3 p-4 ${viewMode === "rows" ? "md:w-[280px] md:flex-shrink-0" : ""}`}>
-                <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center bg-[#0D1526] text-[13px] font-bold text-[#C8924A]">
+                <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center bg-[#0D1526] text-[13px] font-bold text-gold">
                   {supplierInitials(supplier.name)}
                 </div>
                 <div className="min-w-0 flex-1">
                   <div className="truncate text-[13px] font-semibold text-[#1A1A2E]">{supplier.name}</div>
+                  <OpenWorkspaceTab href={`${pathname.replace(/\/(?:achats|inbox)$/, "/achats")}/fournisseurs/${supplier.receiptIds[0]}`} title={`Fournisseur · ${supplier.name}`} />
                   <div className="mt-1 space-y-0.5">
                     <div className="truncate text-[11px] text-[#6B7280]">ICE: {supplier.ice || "—"}</div>
                     <div className="truncate text-[11px] text-[#6B7280]">IF: {supplier.fiscalId || "—"}</div>
@@ -1488,7 +1600,7 @@ function SuppliersView({ suppliers, receipts, onSaved }: { suppliers: SupplierSu
               <div className={`min-w-0 flex-1 border-t border-[rgba(0,0,0,0.06)] px-4 py-3 ${viewMode === "rows" ? "md:border-l md:border-t-0" : ""}`}>
                 <div className="mb-1.5 text-[10px] font-semibold uppercase tracking-[0.45px] text-[#9CA3AF]">Coordonnées du fournisseur</div>
                 {editingKey === supplier.key ? (
-                  <div className="grid gap-2 sm:grid-cols-2">
+                  <div className="relative z-[2] grid gap-2 sm:grid-cols-2">
                     <input aria-label="ICE du fournisseur" value={editForm.ice} onChange={event => setEditForm(current => ({ ...current, ice: event.target.value }))} className="input h-8 w-full text-[11px]" placeholder="ICE" />
                     <input aria-label="IF du fournisseur" value={editForm.fiscalId} onChange={event => setEditForm(current => ({ ...current, fiscalId: event.target.value }))} className="input h-8 w-full text-[11px]" placeholder="IF" />
                     <input aria-label="RIB du fournisseur" value={editForm.rib} onChange={event => setEditForm(current => ({ ...current, rib: event.target.value }))} className="input h-8 w-full text-[11px]" placeholder="RIB" />
@@ -1509,9 +1621,9 @@ function SuppliersView({ suppliers, receipts, onSaved }: { suppliers: SupplierSu
               </div>
 
               <div className={`flex items-center justify-between gap-3 border-t border-[rgba(0,0,0,0.06)] px-4 py-3 ${viewMode === "rows" ? "md:w-[140px] md:flex-shrink-0 md:flex-col md:items-start md:justify-center md:border-l md:border-t-0" : ""}`}>
-                <span className="inline-flex items-center gap-1.5 text-[11.5px] font-medium text-[#C8924A]"><FileText size={12} /> {supplier.invoiceCount} facture{supplier.invoiceCount > 1 ? "s" : ""}</span>
+                <Link href={`${pathname.replace(/\/(?:achats|inbox)$/, "/achats")}/fournisseurs/${supplier.receiptIds[0]}`} className="relative z-[2] inline-flex items-center gap-1.5 text-[11.5px] font-medium text-gold hover:underline"><FileText size={12} /> Voir la fiche →</Link>
                 {editingKey !== supplier.key && (
-                  <button data-permission="document:create" onClick={() => startEditing(supplier)} className="inline-flex items-center gap-1 text-[10.5px] font-medium text-[#C8924A] opacity-70 transition-opacity group-hover:opacity-100">
+                  <button data-permission="document:create" onClick={() => startEditing(supplier)} className="relative z-[2] inline-flex items-center gap-1 text-[10.5px] font-medium text-gold opacity-70 transition-opacity group-hover:opacity-100">
                     <Pencil size={10} /> Modifier →
                   </button>
                 )}
@@ -1631,7 +1743,7 @@ function LedgerView({ receipts, onPreview, hasActiveFilters, expenseNotes = fals
           { label: "Total HT", value: fmt(totalHt), sub: "MAD", color: "#1A1A2E" },
           { label: "Total TVA", value: fmt(totalTva), sub: "MAD", color: "#D97706" },
           { label: "Total réductions HT", value: fmt(totalDiscount), sub: "MAD", color: "#7C3AED" },
-          { label: "Total TTC net", value: fmt(totalTtc), sub: "MAD", color: "#C8924A" },
+          { label: "Total TTC net", value: fmt(totalTtc), sub: "MAD", color: "var(--gold)" },
           { label: "Écritures confirmées", value: String(rows.length), sub: "entrées", color: "#059669" },
         ]).map((m) => (
           <div key={m.label} className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-4" style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.05)" }}>
@@ -1694,9 +1806,9 @@ function LedgerView({ receipts, onPreview, hasActiveFilters, expenseNotes = fals
               {rows.map((row, idx) => (
                 <tr
                   key={row.id}
-                  className={`border-b border-[rgba(0,0,0,0.04)] transition-colors hover:bg-[rgba(200,146,74,0.05)] ${idx % 2 === 1 ? "bg-[#FAFAFA]" : "bg-white"}`}
+                  className={`border-b border-[rgba(0,0,0,0.04)] transition-colors hover:bg-gold/[0.05] ${idx % 2 === 1 ? "bg-[#FAFAFA]" : "bg-white"}`}
                 >
-                  <td className="px-3 py-2.5 font-mono font-bold text-[#C8924A] whitespace-nowrap">{row.journal}</td>
+                  <td className="px-3 py-2.5 font-mono font-bold text-gold whitespace-nowrap">{row.journal}</td>
                   <td className="px-3 py-2.5 text-[#374151] whitespace-nowrap">{row.date ? fmtDate(row.date) : "—"}</td>
                   <td className="px-3 py-2.5">
                     <div className="font-medium text-[#1A1A2E] truncate max-w-[130px]">{row.vendor || "—"}</div>
@@ -1739,7 +1851,8 @@ function LedgerView({ receipts, onPreview, hasActiveFilters, expenseNotes = fals
                     </span>
                   </td>
                   <td className="px-3 py-2.5 text-right">
-                    <button onClick={() => onPreview(row.receipt)} className="inline-flex items-center gap-1 rounded-md border border-black/10 px-2 py-1 text-[10px] font-semibold text-[#6B7280] hover:border-[#C8924A] hover:text-[#C8924A]">
+                    <PurchaseTabButton receipt={row.receipt} />
+                    <button onClick={() => onPreview(row.receipt)} className="inline-flex items-center gap-1 rounded-md border border-black/10 px-2 py-1 text-[10px] font-semibold text-[#6B7280] hover:border-gold hover:text-gold">
                       <ShieldCheck size={11} /> Ouvrir
                     </button>
                   </td>
@@ -1825,6 +1938,10 @@ function PurchaseReviewWorkspace({
   total,
   expenseNotes,
   categoryOptions,
+  inline = false,
+  onOpenFullScreen,
+  onDelete,
+  deleting = false,
 }: {
   receipt: ReceiptWithUrl;
   suppliers: SupplierSummary[];
@@ -1847,26 +1964,183 @@ function PurchaseReviewWorkspace({
   total: number;
   expenseNotes: boolean;
   categoryOptions: string[];
+  inline?: boolean;
+  onOpenFullScreen?: () => void;
+  onDelete?: () => void;
+  deleting?: boolean;
 }) {
+  const [fullScreen, setFullScreen] = useState(!inline);
   const [mobilePane, setMobilePane] = useState<"document" | "data">("document");
+  const [documentDrawerOpen, setDocumentDrawerOpen] = useState(false);
   const ocr = receipt.ocr_data;
   const isPdf = receipt.mime_type === "application/pdf";
   const previewUrl = receipt.signedUrl
     ?? (receipt.storage_path ? `/api/receipts/${receipt.id}/content` : undefined);
 
+  const toggleFullScreen = () => {
+    if (inline && !fullScreen && onOpenFullScreen) {
+      onOpenFullScreen();
+      return;
+    }
+    setFullScreen(current => !current);
+  };
+
   useEffect(() => {
     const closeOnEscape = (event: KeyboardEvent) => {
-      if (event.key === "Escape") onClose();
+      if (event.key === "Escape" && documentDrawerOpen) {
+        setDocumentDrawerOpen(false);
+      } else if (event.key === "Escape" && fullScreen) {
+        if (inline) setFullScreen(false);
+        else onClose();
+      }
     };
     window.addEventListener("keydown", closeOnEscape);
     return () => window.removeEventListener("keydown", closeOnEscape);
-  }, [onClose]);
+  }, [onClose, fullScreen, inline, documentDrawerOpen]);
 
-  return createPortal(
-    <div className="fixed inset-0 z-[100] flex flex-col bg-[#F3F4F6]" role="dialog" aria-modal="true" aria-label={expenseNotes ? "Vérification de la note de frais" : "Vérification de la facture fournisseur"}>
-      <header className="flex h-16 flex-shrink-0 items-center gap-3 border-b border-black/10 bg-white px-4 md:px-5">
+  if (inline && !expenseNotes) {
+    const amounts = computeReviewAmounts(form, false);
+    const reference = ocr.invoice_number ?? ocr.receipt_number ?? "Sans référence";
+    const isCreditNote = ocr.document_type === "avoir";
+    const actionClass = "inline-flex h-9 w-9 items-center justify-center transition-colors focus-visible:rounded-sm focus-visible:ring-2 focus-visible:ring-offset-2 disabled:opacity-50";
+
+    const documentDrawer = documentDrawerOpen ? createPortal(
+      <div className="fixed inset-0 z-[110]" role="dialog" aria-modal="true" aria-label="Aperçu de la facture">
+        <button
+          type="button"
+          className="absolute inset-0 bg-[#0D1526]/35 backdrop-blur-[1px]"
+          onClick={() => setDocumentDrawerOpen(false)}
+          aria-label="Fermer l’aperçu de la facture"
+        />
+        <aside className="absolute inset-y-0 right-0 flex w-full max-w-[580px] flex-col bg-[#F3F4F6] shadow-[-18px_0_45px_rgba(13,21,38,0.22)]">
+          <header className="flex h-16 flex-shrink-0 items-center gap-3 border-b border-black/10 bg-white px-4">
+            <div className="min-w-0 flex-1">
+              <div className="text-[10px] font-bold uppercase tracking-[0.65px] text-gold">Facture fournisseur</div>
+              <div className="truncate text-[13.5px] font-semibold text-[#1A1A2E]">{form.supplier || receipt.file_name || "Facture"}</div>
+              <div className="mt-0.5 text-[10.5px] text-[#777E8B]">#{reference}{form.date ? ` · ${fmtDate(form.date)}` : ""}</div>
+            </div>
+            <button
+              type="button"
+              onClick={() => setDocumentDrawerOpen(false)}
+              className="flex h-9 w-9 items-center justify-center border border-black/10 bg-white text-[#6B7280] hover:border-gold hover:text-gold"
+              aria-label="Fermer"
+            >
+              <X size={16} />
+            </button>
+          </header>
+          <div className="flex min-h-0 flex-1 items-start justify-center overflow-auto">
+            {!previewUrl ? (
+              <div className="flex h-full flex-col items-center justify-center p-8 text-center">
+                <FileText size={38} className="mb-3 text-[#9CA3AF]" />
+                <p className="text-[12.5px] text-[#6B7280]">Aucun aperçu disponible</p>
+              </div>
+            ) : isPdf ? (
+              <iframe src={previewUrl} className="h-full min-h-[520px] w-full bg-white" title="Facture fournisseur PDF" />
+            ) : (
+              <div className="flex min-h-full w-full items-start justify-center p-4">
+                {/* eslint-disable-next-line @next/next/no-img-element */}
+                <img src={previewUrl} alt="Facture fournisseur" className="h-auto max-w-full bg-white shadow-lg" />
+              </div>
+            )}
+          </div>
+        </aside>
+      </div>,
+      document.body,
+    ) : null;
+
+    return (
+      <>
+      <article className="overflow-hidden border border-black/15 bg-white shadow-[0_1px_3px_rgba(13,21,38,0.06)]">
+        <div className="flex flex-col gap-3 px-4 py-3.5 sm:flex-row sm:items-center sm:justify-between">
+          <div className="min-w-0">
+            <div className="flex flex-wrap items-center gap-2">
+              <div className="flex min-w-0 items-center gap-2">
+                <SourceBadge receipt={receipt} />
+                <h2 className="truncate text-[13.5px] font-semibold text-[#1A1A2E]">
+                  {form.supplier || receipt.file_name || "Facture fournisseur"}
+                </h2>
+              </div>
+              {isCreditNote && (
+                <span className={`${invoiceStatusText} text-violet-700`}>
+                  Avoir fournisseur
+                </span>
+              )}
+              <ConfidenceBadge confidence={ocr.confidence} overallConfidence={(ocr as Record<string, unknown>).overall_confidence as string | undefined} />
+              <ControlBadge checks={receipt.control_checks} />
+            </div>
+            <div className="mt-1 flex flex-wrap items-center gap-x-3 gap-y-1 text-[10.5px] text-[#777E8B]">
+              <span className="font-medium text-[#4B5260]">#{reference}</span>
+              <span>{form.date ? fmtDate(form.date) : "Date à compléter"}</span>
+              {form.due_date && <span>Échéance {fmtDate(form.due_date)}</span>}
+              {receipt.file_name && <span className="max-w-[240px] truncate">{receipt.file_name}</span>}
+            </div>
+          </div>
+
+          <div className="flex shrink-0 items-center gap-1">
+            <button
+              type="button"
+              onClick={() => setDocumentDrawerOpen(true)}
+              disabled={deleting}
+              aria-label="Voir la facture"
+              title="Voir la facture"
+              className={`${actionClass} text-[#4B5260] hover:bg-black/5 hover:text-gold focus-visible:ring-gold/35`}
+            >
+              <Eye size={16} aria-hidden="true" />
+            </button>
+            <button
+              type="button"
+              onClick={toggleFullScreen}
+              disabled={deleting}
+              aria-label="Ouvrir et modifier"
+              title="Ouvrir et modifier"
+              className={`${actionClass} text-[#4B5260] hover:bg-black/5 hover:text-gold focus-visible:ring-gold/35`}
+            >
+              <Maximize2 size={16} aria-hidden="true" />
+            </button>
+            {onDelete && (
+              <button
+                type="button"
+                data-permission="document:delete"
+                onClick={onDelete}
+                disabled={deleting || saving || savingEdits}
+                aria-label="Supprimer définitivement la facture"
+                title="Supprimer définitivement la facture"
+                className={`${actionClass} text-[#4B5260] hover:bg-red-50 hover:text-red-600 focus-visible:ring-red-500/35`}
+              >
+                {deleting ? <Loader2 size={16} aria-hidden="true" className="animate-spin" /> : <Trash2 size={16} aria-hidden="true" />}
+              </button>
+            )}
+          </div>
+        </div>
+
+        <div className="grid grid-cols-2 border-t border-black/10 bg-[#F9FAFB] sm:grid-cols-5">
+          {[
+            ["HT brut", amounts.grossHt],
+            ["Réductions", amounts.discountAmount],
+            ["TVA", amounts.tvaAmount],
+            ["TTC net", amounts.totalTtc],
+          ].map(([label, value]) => (
+            <div key={String(label)} className="border-r border-black/10 px-4 py-2.5 last:border-r-0">
+              <div className="text-[9.5px] font-semibold uppercase tracking-[0.4px] text-[#9CA3AF]">{label}</div>
+              <div className="mt-0.5 text-[12.5px] font-semibold tabular-nums text-[#1A1A2E]">{fmt(Number(value))} MAD</div>
+            </div>
+          ))}
+          <div className="col-span-2 px-4 py-2.5 sm:col-span-1">
+            <div className="text-[9.5px] font-semibold uppercase tracking-[0.4px] text-[#9CA3AF]">Catégorie</div>
+            <div className="mt-0.5 truncate text-[12px] font-semibold text-[#4B5260]">{form.category || "À classer"}</div>
+          </div>
+        </div>
+      </article>
+      {documentDrawer}
+      </>
+    );
+  }
+
+  const workspace = (
+    <div className={`purchase-review-workspace ${fullScreen ? "fixed inset-0 z-[100]" : "relative h-[760px] max-h-[85dvh] min-h-[420px] overflow-hidden rounded-xl border border-black/15"} flex flex-col bg-[#F3F4F6]`} role={fullScreen ? "dialog" : "region"} aria-modal={fullScreen ? true : undefined} aria-label={expenseNotes ? "Vérification de la note de frais" : "Vérification de la facture fournisseur"}>
+      {(!inline || expenseNotes || fullScreen) && <header className="flex h-16 flex-shrink-0 items-center gap-3 border-b border-black/10 bg-white px-4 md:px-5">
         <div className="min-w-0 flex-1">
-          <div className="text-[10px] font-bold uppercase tracking-[0.7px] text-[#C8924A]">{expenseNotes ? "Vérification de la note de frais" : "Vérification de la facture"}</div>
+          <div className="text-[10px] font-bold uppercase tracking-[0.7px] text-gold">{expenseNotes ? "Vérification de la note de frais" : "Vérification de la facture"}</div>
           <div className="truncate text-[14px] font-semibold text-[#1A1A2E]">
             {ocr.vendor_name ?? ocr.vendor ?? receipt.file_name ?? (expenseNotes ? "Note de frais" : "Facture fournisseur")}
           </div>
@@ -1875,12 +2149,12 @@ function PurchaseReviewWorkspace({
           {ocr.date && <span>{fmtDate(ocr.date)}</span>}
           {ocr.receipt_number && <span>#{ocr.receipt_number}</span>}
         </div>
-        <div className="flex flex-shrink-0 items-center gap-1.5">
+        {(!inline || fullScreen) && <div className="flex flex-shrink-0 items-center gap-1.5">
           <button
             type="button"
             onClick={onPrevious}
             disabled={!hasPrevious}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-black/10 bg-white text-[#6B7280] transition-colors hover:border-[#C8924A] hover:text-[#C8924A] disabled:cursor-not-allowed disabled:opacity-35"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-black/10 bg-white text-[#6B7280] transition-colors hover:border-gold hover:text-gold disabled:cursor-not-allowed disabled:opacity-35"
             aria-label={expenseNotes ? "Note de frais précédente" : "Facture précédente"}
             title={expenseNotes ? "Note de frais précédente" : "Facture précédente"}
           >
@@ -1893,22 +2167,32 @@ function PurchaseReviewWorkspace({
             type="button"
             onClick={onNext}
             disabled={!hasNext}
-            className="flex h-9 w-9 items-center justify-center rounded-lg border border-black/10 bg-white text-[#6B7280] transition-colors hover:border-[#C8924A] hover:text-[#C8924A] disabled:cursor-not-allowed disabled:opacity-35"
+            className="flex h-9 w-9 items-center justify-center rounded-lg border border-black/10 bg-white text-[#6B7280] transition-colors hover:border-gold hover:text-gold disabled:cursor-not-allowed disabled:opacity-35"
             aria-label={expenseNotes ? "Note de frais suivante" : "Facture suivante"}
             title={expenseNotes ? "Note de frais suivante" : "Facture suivante"}
           >
             <ChevronRight size={17} />
           </button>
-        </div>
+        </div>}
         <button
           type="button"
+          onClick={toggleFullScreen}
+          aria-label={fullScreen ? "Revenir à la vue carte" : "Afficher en plein écran"}
+          aria-pressed={fullScreen}
+          className="flex h-9 flex-shrink-0 items-center gap-2 rounded-lg border border-black/10 bg-white px-3 text-[11px] font-semibold text-[#6B7280] hover:text-gold"
+        >
+          {fullScreen ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
+          <span className="hidden sm:inline">{fullScreen ? "Vue carte" : "Plein écran"}</span>
+        </button>
+        {!inline && <button
+          type="button"
           onClick={onClose}
-          className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border border-black/10 bg-white text-[#6B7280] transition-colors hover:border-[#C8924A] hover:text-[#C8924A]"
+          className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg border border-black/10 bg-white text-[#6B7280] transition-colors hover:border-gold hover:text-gold"
           aria-label="Fermer la vérification"
         >
           <X size={16} />
-        </button>
-      </header>
+        </button>}
+      </header>}
 
       <div className="grid grid-cols-2 border-b border-black/10 bg-white p-1 md:hidden">
         {(["document", "data"] as const).map((pane) => (
@@ -1924,16 +2208,11 @@ function PurchaseReviewWorkspace({
         ))}
       </div>
 
-      <div className="grid min-h-0 flex-1 md:grid-cols-[minmax(0,1.15fr)_minmax(430px,0.85fr)]">
-        <section className={`${mobilePane === "document" ? "flex" : "hidden"} min-h-0 flex-col bg-[#E5E7EB] md:flex`} aria-label="Document original">
-          <div className="flex h-10 flex-shrink-0 items-center justify-between border-b border-black/10 bg-[#F9FAFB] px-4">
+      <div className={`grid min-h-0 flex-1 ${expenseNotes ? "md:grid-cols-[minmax(430px,0.85fr)_minmax(0,1.15fr)]" : "md:grid-cols-[minmax(0,11fr)_minmax(280px,9fr)]"}`}>
+        <section className={`${mobilePane === "document" ? "flex" : "hidden"} min-h-0 flex-col bg-[#E5E7EB] md:order-2 md:flex`} aria-label="Document original">
+          {expenseNotes && <div className="flex h-10 flex-shrink-0 items-center border-b border-black/10 bg-[#F9FAFB] px-4">
             <span className="text-[10.5px] font-bold uppercase tracking-[0.55px] text-[#6B7280]">Document original</span>
-            {previewUrl && (
-              <a href={previewUrl} target="_blank" rel="noreferrer" className="text-[10.5px] font-semibold text-[#C8924A] hover:underline">
-                Ouvrir en plein écran
-              </a>
-            )}
-          </div>
+          </div>}
           <div className="flex min-h-0 flex-1 items-start justify-center overflow-auto">
             {!previewUrl ? (
               <div className="flex h-full flex-col items-center justify-center p-8 text-center">
@@ -1951,7 +2230,7 @@ function PurchaseReviewWorkspace({
           </div>
         </section>
 
-        <section className={`${mobilePane === "data" ? "block" : "hidden"} min-h-0 overflow-y-auto border-l border-black/10 bg-[#FAFAF6] md:block`} aria-label="Données extraites à vérifier">
+        <section className={`${mobilePane === "data" ? "block" : "hidden"} min-h-0 overflow-y-auto bg-[#FFFFFF] md:order-1 md:block md:border-r md:border-black/10`} aria-label="Données extraites à vérifier">
           <ReceiptCard
             receipt={receipt}
             suppliers={suppliers}
@@ -1971,12 +2250,25 @@ function PurchaseReviewWorkspace({
             onPreview={onClose}
             expenseNotes={expenseNotes}
             categoryOptions={categoryOptions}
+            embeddedAction={!expenseNotes ? (
+              <button
+                type="button"
+                onClick={toggleFullScreen}
+                aria-label={fullScreen ? "Revenir à la vue carte" : "Afficher en plein écran"}
+                aria-pressed={fullScreen}
+                title={fullScreen ? "Revenir à la vue carte" : "Afficher en plein écran"}
+                className="flex h-8 w-8 items-center justify-center border border-black/10 bg-white text-[#6B7280] transition-colors hover:border-gold hover:text-gold"
+              >
+                {fullScreen ? <Minimize2 size={15} /> : <Maximize2 size={15} />}
+              </button>
+            ) : undefined}
           />
         </section>
       </div>
-    </div>,
-    document.body,
+    </div>
   );
+
+  return fullScreen ? createPortal(workspace, document.body) : workspace;
 }
 
 type ReceiptControlPayload = {
@@ -2100,7 +2392,7 @@ function CompteSelect({ value, onChange }: { value: string; onChange: (val: stri
         >
           {filtered.length === 0 ? (
             isValidAccountingAccountCode(query, [2, 6]) ? (
-              <button type="button" className="w-full px-3 py-2 text-left text-[11.5px] text-[#C8924A] hover:bg-[#FAFAF6]"
+              <button type="button" className="w-full px-3 py-2 text-left text-[11.5px] text-gold hover:bg-[#FFFFFF]"
                 onMouseDown={(event) => { event.preventDefault(); onChange(query); setOpen(false); setQuery(""); }}>
                 Utiliser le compte personnalisé <span className="font-mono font-semibold">{query}</span>
               </button>
@@ -2109,10 +2401,10 @@ function CompteSelect({ value, onChange }: { value: string; onChange: (val: stri
             <button
               key={a.code}
               type="button"
-              className={`w-full text-left px-3 py-2 text-[11.5px] hover:bg-[#FAFAF6] ${a.code === value ? "bg-[rgba(200,146,74,0.08)]" : ""}`}
+              className={`w-full text-left px-3 py-2 text-[11.5px] hover:bg-[#FFFFFF] ${a.code === value ? "bg-gold/[0.08]" : ""}`}
               onMouseDown={(e) => { e.preventDefault(); onChange(a.code); setOpen(false); setQuery(""); }}
             >
-              <span className="font-mono font-semibold text-[#C8924A]">{a.code}</span>
+              <span className="font-mono font-semibold text-gold">{a.code}</span>
               <span className="text-[#6B7280]"> — {a.label}</span>
             </button>
           ))}
@@ -2144,6 +2436,7 @@ interface CardProps {
   embedded?: boolean;
   expenseNotes?: boolean;
   categoryOptions?: string[];
+  embeddedAction?: ReactNode;
 }
 
 function SupplierSelect({
@@ -2164,32 +2457,53 @@ function SupplierSelect({
   const selectedSupplier = existingSuppliers.find((supplier) => supplier.receiptIds.includes(receiptId))
     ?? existingSuppliers.find((supplier) => normalize(supplier.name) === normalize(value));
   const [addingNew, setAddingNew] = useState(() => Boolean(value) && !selectedSupplier);
+  const nameInput = useRef<HTMLInputElement>(null);
+
+  function startAddingSupplier() {
+    if (nameInput.current) {
+      nameInput.current.focus();
+      return;
+    }
+    setAddingNew(true);
+    onChange("");
+  }
 
   return (
-    <div className={`grid gap-2 ${addingNew ? "sm:grid-cols-2" : "grid-cols-1"}`}>
-      <select
-        className="input h-9 py-0"
-        value={addingNew ? "__new__" : selectedSupplier?.name ?? ""}
-        onChange={(event) => {
-          if (event.target.value === "__new__") {
-            setAddingNew(true);
-            onChange("");
-            return;
-          }
-          setAddingNew(false);
-          onChange(event.target.value);
-        }}
-        aria-label={expenseNotes ? "Sélectionner un commerçant ou bénéficiaire" : "Sélectionner un fournisseur"}
-      >
-        <option value="">{expenseNotes ? "Sélectionner un commerçant…" : "Sélectionner un fournisseur…"}</option>
-        {existingSuppliers.map((supplier) => (
-          <option key={supplier.key} value={supplier.name}>{supplier.name}</option>
-        ))}
-        <option value="__new__">{expenseNotes ? "+ Nouveau commerçant" : "+ Nouveau fournisseur"}</option>
-      </select>
+    <VStack gap={2} className={expenseNotes && addingNew ? "sm:!grid sm:grid-cols-2 sm:[&>p]:col-start-2" : undefined}>
+      <HStack gap={2} vAlign="center">
+        <select
+          className="input h-9 min-w-0 flex-1 py-0"
+          value={addingNew ? "__new__" : selectedSupplier?.name ?? ""}
+          onChange={(event) => {
+            if (event.target.value === "__new__") {
+              startAddingSupplier();
+              return;
+            }
+            setAddingNew(false);
+            onChange(event.target.value);
+          }}
+          aria-label={expenseNotes ? "Sélectionner un commerçant ou bénéficiaire" : "Sélectionner un fournisseur"}
+        >
+          <option value="">{expenseNotes ? "Sélectionner un commerçant…" : "Sélectionner un fournisseur…"}</option>
+          {existingSuppliers.map((supplier) => (
+            <option key={supplier.key} value={supplier.name}>{supplier.name}</option>
+          ))}
+          {expenseNotes && <option value="__new__">+ Nouveau commerçant</option>}
+          {!expenseNotes && addingNew && <option value="__new__" disabled hidden>Nouveau fournisseur</option>}
+        </select>
+        {!expenseNotes && (
+          <Button
+            label="+ Nouveau fournisseur"
+            variant="secondary"
+            className="workspace-action-filled"
+            onClick={startAddingSupplier}
+          />
+        )}
+      </HStack>
 
       {addingNew && (
         <input
+          ref={nameInput}
           className="input h-9 py-0"
           value={value}
           onChange={(event) => onChange(event.target.value)}
@@ -2198,12 +2512,21 @@ function SupplierSelect({
           autoFocus={!value}
         />
       )}
-      {addingNew && <p className="text-[9.5px] text-[#8A909B] sm:col-start-2">Ajouté à la liste après enregistrement.</p>}
-    </div>
+      {addingNew && (
+        <Text as="p" type="supporting" size="3xs">Ajouté à la liste après enregistrement.</Text>
+      )}
+    </VStack>
   );
 }
 
-function ReceiptCard({ receipt: r, suppliers, originalPurchases, accountingSettings, form, saving, savingEdits, hasUnsavedChanges, dismissing, previewing, onFormChange, onConfirm, onSave, onIgnore, onPreview, embedded = false, expenseNotes = false, categoryOptions = ALL_CATS }: CardProps) {
+function PurchaseTabButton({ receipt }: { receipt: Receipt }) {
+  const pathname = usePathname();
+  const ocr = receipt.ocr_data;
+  const title = `Achat · ${ocr.invoice_number || ocr.receipt_number || ocr.vendor_name || ocr.vendor || receipt.file_name || "Document"}`;
+  return <OpenWorkspaceTab href={`${pathname}?document_id=${encodeURIComponent(receipt.id)}`} title={title} />;
+}
+
+function ReceiptCard({ receipt: r, suppliers, originalPurchases, accountingSettings, form, saving, savingEdits, hasUnsavedChanges, dismissing, previewing, onFormChange, onConfirm, onSave, onIgnore, onPreview, embedded = false, expenseNotes = false, categoryOptions = ALL_CATS, embeddedAction }: CardProps) {
   const [referenceTime] = useState(() => Date.now());
   const ocr = r.ocr_data;
   const amt = parseFloat(form.amount);
@@ -2211,7 +2534,6 @@ function ReceiptCard({ receipt: r, suppliers, originalPurchases, accountingSetti
   const isAvoir = !expenseNotes && (ocr as any).document_type === "avoir";
   const hasDiscount = Number(form.commercial_discount_amount || 0) > 0 || Number(form.settlement_discount_amount || 0) > 0;
   const [showDiscounts, setShowDiscounts] = useState(hasDiscount);
-  const emailProvider = (ocr as any).email_provider as string | undefined;
   const entryPreview = computeReviewAmounts(form, expenseNotes || isAvoir);
   const extractedTtc = Math.abs(Number(ocr.amount_ttc ?? ocr.amount ?? 0));
   const extractedTva = Math.abs(Number(ocr.tva_amount ?? ocr.tax_amount ?? 0));
@@ -2242,10 +2564,14 @@ function ReceiptCard({ receipt: r, suppliers, originalPurchases, accountingSetti
     >
       {isAvoir && (
         <div className="px-4 pt-3 pb-0">
-          <span className="inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-1 rounded-full"
-            style={{ background: "rgba(124,58,237,0.10)", color: "#7C3AED" }}>
+          <span className={`${invoiceStatusText} text-violet-700`}>
             Avoir fournisseur détecté
           </span>
+        </div>
+      )}
+      {embedded && embeddedAction && (
+        <div className="absolute right-4 top-4 z-10">
+          {embeddedAction}
         </div>
       )}
       {!embedded && (
@@ -2253,8 +2579,8 @@ function ReceiptCard({ receipt: r, suppliers, originalPurchases, accountingSetti
           onClick={onPreview}
           className={`absolute top-4 right-4 flex items-center gap-1 text-[12px] border rounded-md transition-colors ${
             previewing
-              ? "bg-[rgba(200,146,74,0.12)] text-[#C8924A] border-[rgba(200,146,74,0.3)]"
-              : "bg-white text-[#6B7280] border-[rgba(0,0,0,0.15)] hover:bg-[#FAFAF6]"
+              ? "bg-gold/[0.12] text-gold border-gold/[0.3]"
+              : "bg-white text-[#6B7280] border-[rgba(0,0,0,0.15)] hover:bg-[#FFFFFF]"
           }`}
           style={{ padding: "4px 10px" }}
         >
@@ -2263,13 +2589,16 @@ function ReceiptCard({ receipt: r, suppliers, originalPurchases, accountingSetti
       )}
 
       <div className="flex items-start gap-3 px-4 pt-4 pb-3">
-        <div className={`flex-1 min-w-0 ${embedded ? "" : "pr-20"}`}>
+        <div className={`min-w-0 flex-1 ${embedded ? "pr-12" : "pr-20"}`}>
           <div className="flex items-center gap-2 flex-wrap">
-            <span className="text-[13.5px] font-bold text-[#1A1A2E] truncate">
-              {form.supplier || r.file_name || (expenseNotes ? "Note de frais sans titre" : "Facture sans titre")}
-            </span>
+            <div className="flex min-w-0 items-center gap-2">
+              <SourceBadge receipt={r} expenseNotes={expenseNotes} />
+              <span className="text-[13.5px] font-bold text-[#1A1A2E] truncate">
+                {form.supplier || r.file_name || (expenseNotes ? "Note de frais sans titre" : "Facture sans titre")}
+              </span>
+            </div>
+            {!embedded && <PurchaseTabButton receipt={r} />}
             <ConfidenceBadge confidence={ocr.confidence} overallConfidence={(ocr as any).overall_confidence} />
-            <SourceBadge provider={emailProvider} />
             <ControlBadge checks={r.control_checks} />
             <ApprovalBadge status={r.approval_status} />
           </div>
@@ -2379,12 +2708,12 @@ function ReceiptCard({ receipt: r, suppliers, originalPurchases, accountingSetti
                 aria-expanded="false"
                 aria-controls={`purchase-discounts-${r.id}`}
                 onClick={() => setShowDiscounts(true)}
-                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#6B7280] transition-colors hover:text-[#C8924A]"
+                className="inline-flex items-center gap-1.5 text-[11px] font-semibold text-[#6B7280] transition-colors hover:text-gold"
               >
                 <Plus size={13} /> Ajouter une réduction ou un escompte
               </button>
             ) : (
-              <div id={`purchase-discounts-${r.id}`} className="rounded-lg border border-[rgba(0,0,0,0.10)] bg-[#FAFAF6] p-3">
+              <div id={`purchase-discounts-${r.id}`} className="rounded-lg border border-[rgba(0,0,0,0.10)] bg-[#FFFFFF] p-3">
                 <div className="mb-3 flex items-center justify-between gap-3">
                   <div>
                     <div className="text-[11px] font-semibold text-[#4B5563]">Réduction ou escompte</div>
@@ -2475,13 +2804,13 @@ function ReceiptCard({ receipt: r, suppliers, originalPurchases, accountingSetti
       </div>
 
       {!isAvoir && (
-        <div className="mx-4 mb-4 rounded-lg border border-[rgba(0,0,0,0.10)] bg-[#FAFAF6] px-3 py-2.5">
+        <div className="mx-4 mb-4 rounded-lg border border-[rgba(0,0,0,0.10)] bg-[#FFFFFF] px-3 py-2.5">
           <div className="mb-2 text-[10px] font-semibold uppercase tracking-[0.5px] text-[#9CA3AF]">Calcul de la facture</div>
           <div className="grid grid-cols-2 gap-x-4 gap-y-1 text-[11px] sm:grid-cols-3 lg:grid-cols-6">
             <div><span className="block text-[#8A909B]">HT brut</span><span className="font-semibold text-[#1A1A2E]">{fmt(entryPreview.grossHt)} MAD</span></div>
             <div><span className="block text-[#8A909B]">− Réduction</span><span className="font-semibold text-[#7C3AED]">{fmt(entryPreview.commercialDiscountAmount)} MAD</span></div>
             <div><span className="block text-[#8A909B]">= Net commercial HT</span><span className="font-semibold text-[#1A1A2E]">{fmt(entryPreview.totalHt)} MAD</span></div>
-            <div><span className="block text-[#8A909B]">− Escompte</span><span className="font-semibold text-[#C8924A]">{fmt(entryPreview.settlementDiscountAmount)} MAD</span></div>
+            <div><span className="block text-[#8A909B]">− Escompte</span><span className="font-semibold text-gold">{fmt(entryPreview.settlementDiscountAmount)} MAD</span></div>
             <div><span className="block text-[#8A909B]">+ TVA</span><span className="font-semibold text-[#1A1A2E]">{fmt(entryPreview.tvaAmount)} MAD</span></div>
             <div><span className="block text-[#8A909B]">= TTC net</span><span className="font-bold text-[#059669]">{fmt(entryPreview.totalTtc)} MAD</span></div>
           </div>
@@ -2615,6 +2944,7 @@ function ReceiptCard({ receipt: r, suppliers, originalPurchases, accountingSetti
 
 function ProcessedCard({
   receipt: r,
+  expenseNotes,
   previewing,
   deleting,
   onRecover,
@@ -2622,6 +2952,7 @@ function ProcessedCard({
   onPreview,
 }: {
   receipt: ReceiptWithUrl;
+  expenseNotes: boolean;
   previewing: boolean;
   deleting: boolean;
   onRecover?: () => void;
@@ -2630,16 +2961,17 @@ function ProcessedCard({
 }) {
   const ocr = r.ocr_data;
   const amt = typeof ocr.amount === "number" ? ocr.amount : null;
-  const emailProvider = (ocr as any).email_provider as string | undefined;
 
   return (
     <div className="bg-white border border-[rgba(0,0,0,0.07)] rounded-xl px-4 py-3 flex items-center gap-3" style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.06)" }}>
       <div className="flex-1 min-w-0">
         <div className="flex items-center gap-2 flex-wrap">
-          <span className="text-[12.5px] font-medium text-[#1A1A2E] truncate">
-            {ocr.vendor_name ?? ocr.vendor ?? r.file_name ?? "Facture"}
-          </span>
-          <SourceBadge provider={emailProvider} />
+          <div className="flex min-w-0 items-center gap-2">
+            <SourceBadge receipt={r} expenseNotes={expenseNotes} />
+            <span className="text-[12.5px] font-medium text-[#1A1A2E] truncate">
+              {ocr.vendor_name ?? ocr.vendor ?? r.file_name ?? "Facture"}
+            </span>
+          </div>
           <ControlBadge checks={r.control_checks} />
           <ApprovalBadge status={r.approval_status} />
         </div>
@@ -2655,22 +2987,23 @@ function ProcessedCard({
         </span>
       )}
 
-      <span className="badge flex-shrink-0 b-draft">Ignoré</span>
+      <span className={`${invoiceStatusText} shrink-0 text-[#6B7280]`}>Ignoré</span>
+      <PurchaseTabButton receipt={r} />
 
       <button
         onClick={onPreview}
         title="Aperçu du document"
         className={`flex-shrink-0 w-7 h-7 flex items-center justify-center rounded-lg border transition-colors ${
           previewing
-            ? "bg-[rgba(200,146,74,0.12)] text-[#C8924A] border-[rgba(200,146,74,0.3)]"
-            : "text-[#6B7280] border-[rgba(0,0,0,0.1)] hover:text-[#C8924A] hover:border-[#C8924A] hover:bg-[rgba(200,146,74,0.06)]"
+            ? "bg-gold/[0.12] text-gold border-gold/[0.3]"
+            : "text-[#6B7280] border-[rgba(0,0,0,0.1)] hover:text-gold hover:border-gold hover:bg-gold/[0.06]"
         }`}
       >
         <Eye size={13} />
       </button>
 
       {onRecover && (
-        <button onClick={onRecover} disabled={deleting} className="text-[11px] text-[#C8924A] hover:underline flex-shrink-0 disabled:opacity-50">
+        <button onClick={onRecover} disabled={deleting} className="text-[11px] text-gold hover:underline flex-shrink-0 disabled:opacity-50">
           Récupérer
         </button>
       )}

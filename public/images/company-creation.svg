@@ -1,0 +1,21 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="228" height="192" viewBox="0 0 228 192" fill="none">
+  <defs>
+    <linearGradient id="gold" x1="113" y1="62" x2="113" y2="171" gradientUnits="userSpaceOnUse"><stop stop-color="#e5bd75"/><stop offset=".55" stop-color="#C8924A"/><stop offset="1" stop-color="#976224"/></linearGradient>
+    <linearGradient id="paper" x1="70" y1="25" x2="147" y2="150" gradientUnits="userSpaceOnUse"><stop stop-color="#fffaf2"/><stop offset="1" stop-color="#f3e5ce"/></linearGradient>
+    <linearGradient id="badge" x1="171" y1="115" x2="171" y2="173" gradientUnits="userSpaceOnUse"><stop stop-color="#e5bd75"/><stop offset="1" stop-color="#ad7938"/></linearGradient>
+    <filter id="shadow" x="10" y="10" width="210" height="182" filterUnits="userSpaceOnUse"><feDropShadow dx="0" dy="4" stdDeviation="4" flood-opacity=".1"/></filter>
+  </defs>
+  <g filter="url(#shadow)">
+    <rect x="47" y="35" width="102" height="126" rx="6" transform="rotate(-7 47 35)" fill="#c49a60"/>
+    <path d="M61 26h70l23 24v105a7 7 0 0 1-7 7H61a7 7 0 0 1-7-7V33a7 7 0 0 1 7-7Z" fill="url(#paper)" stroke="#e7cfab"/>
+    <path d="M131 26v17a7 7 0 0 0 7 7h16" fill="#e8d3b3"/>
+    <path d="M69 45h33M69 54h48" stroke="#dfc49c" stroke-width="3" stroke-linecap="round"/>
+    <rect x="75" y="68" width="82" height="96" rx="7" fill="url(#gold)"/>
+    <path d="M84 72h63" stroke="#fff" stroke-opacity=".25"/>
+    <g fill="#f6e6c9"><rect x="88" y="83" width="12" height="13" rx="2"/><rect x="110" y="83" width="12" height="13" rx="2"/><rect x="132" y="83" width="12" height="13" rx="2"/><rect x="88" y="106" width="12" height="13" rx="2"/><rect x="110" y="106" width="12" height="13" rx="2"/><rect x="132" y="106" width="12" height="13" rx="2"/></g>
+    <path d="M106 164v-27a4 4 0 0 1 4-4h13a4 4 0 0 1 4 4v27" fill="#f3e5ce"/>
+    <path d="M67 165h99" stroke="#ad7938" stroke-width="4" stroke-linecap="round"/>
+    <circle cx="171" cy="144" r="28" fill="url(#badge)" stroke="#fffaf2" stroke-width="4"/>
+    <path d="M171 132v24M159 144h24" stroke="#fffaf2" stroke-width="4" stroke-linecap="round"/>
+  </g>
+</svg>

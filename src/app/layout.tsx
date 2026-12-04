@@ -1,9 +1,13 @@
 import type { Metadata, Viewport } from "next";
+import "@astryxdesign/core/reset.css";
+import "@astryxdesign/core/astryx.css";
 import "./globals.css";
+import "./workspace-theme.css";
 import { MARKETING_URL } from "@/lib/public-urls";
 import { organizationJsonLd, websiteJsonLd } from "@/lib/seo";
 import PWAInstallPrompt from "@/components/PWAInstallPrompt";
 import PWARegistration from "@/components/PWARegistration";
+import AstryxThemeProvider from "./AstryxThemeProvider";
 
 export const metadata: Metadata = {
   metadataBase: new URL(MARKETING_URL),
@@ -58,13 +62,14 @@ export const viewport: Viewport = {
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {
   return (
-    <html lang="fr">
+    <html lang="fr" suppressHydrationWarning>
       <body suppressHydrationWarning style={{ fontFamily: "var(--font-jakarta), sans-serif" }}>
+        <script dangerouslySetInnerHTML={{ __html: `try{document.documentElement.dataset.theme=localStorage.getItem('mohasib-theme')||(matchMedia('(prefers-color-scheme: dark)').matches?'dark':'light')}catch{}` }} />
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify([organizationJsonLd, websiteJsonLd]) }}
         />
-        {children}
+        <AstryxThemeProvider>{children}</AstryxThemeProvider>
         <PWARegistration />
         <PWAInstallPrompt />
       </body>

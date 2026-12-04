@@ -37,10 +37,10 @@ export default function SortableTh<T extends string>({
       <button
         type="button"
         onClick={() => onSort(sortKey)}
-        className={`inline-flex items-center gap-1.5 ${justify} text-inherit transition hover:text-[#C8924A]`}
+        className={`inline-flex items-center gap-1.5 ${justify} text-inherit transition hover:text-gold`}
       >
         <span>{label}</span>
-        <Icon size={12} className={active ? "text-[#C8924A]" : "text-[#9CA3AF]"} />
+        <Icon size={12} className={active ? "text-[#525866]" : "text-[#9CA3AF]"} />
       </button>
     </th>
   );

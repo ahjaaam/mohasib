@@ -100,8 +100,8 @@ export default function SettingsClient({ userId, profile, cabinet }: Props) {
       {/* Header */}
       <div className="flex items-center gap-2.5 mb-5">
         <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-          style={{ background: "rgba(200,146,74,0.12)" }}>
-          <Building2 size={18} className="text-[#C8924A]" />
+          style={{ background: "rgb(var(--color-brand-accent-rgb) / 0.12)" }}>
+          <Building2 size={18} className="text-gold" />
         </div>
         <div>
           <h1 className="text-[18px] font-bold text-[#1A1A2E] leading-none">Mon cabinet</h1>
@@ -133,10 +133,10 @@ export default function SettingsClient({ userId, profile, cabinet }: Props) {
                   i < TABS.length - 1 ? "border-b border-[rgba(0,0,0,0.06)]" : ""
                 } ${
                   activeTab === t.key
-                    ? "border-l-[#C8924A] bg-[rgba(200,146,74,0.06)] text-[#1A1A2E] font-medium"
-                    : "border-l-transparent text-[#6B7280] hover:text-[#1A1A2E] hover:bg-[#FAFAF6]"
+                    ? "border-l-gold bg-gold/[0.06] text-[#1A1A2E] font-medium"
+                    : "border-l-transparent text-[#6B7280] hover:text-[#1A1A2E] hover:bg-[#FFFFFF]"
                 }`}>
-                <t.icon size={14} className={activeTab === t.key ? "text-[#C8924A]" : ""} />
+                <t.icon size={14} className={activeTab === t.key ? "text-gold" : ""} />
                 {t.label}
               </button>
             ))}

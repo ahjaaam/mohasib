@@ -86,6 +86,7 @@ export async function POST(req: NextRequest) {
             payment_request_conflict: "Cette demande de paiement a déjà été utilisée",
             payment_invoice_unavailable: "Cette facture client ne peut pas recevoir de paiement en MAD",
             period_locked: "La période comptable est verrouillée",
+            cash_settlement_invoice_posting_required: "Vérifiez les écritures validées de la facture avant de comptabiliser cet encaissement.",
           };
           const translated = Object.entries(paymentErrors).find(([code]) => paymentError.message.includes(code))?.[1];
           return NextResponse.json({ error: translated ?? paymentError.message }, { status: 400 });

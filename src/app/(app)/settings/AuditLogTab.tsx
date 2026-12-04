@@ -92,7 +92,7 @@ export default function AuditLogTab({ logs, hideHeading = false }: { logs: Audit
 
       <div className="overflow-x-auto">
         <table className="w-full text-[12px]">
-          <thead className="bg-[#FAFAF6] text-[#6B7280]">
+          <thead className="bg-[#FFFFFF] text-[#6B7280]">
             <tr>
               <th className="text-left font-semibold px-4 py-2.5">Date</th>
               <th className="text-left font-semibold px-4 py-2.5">Utilisateur</th>
@@ -103,7 +103,7 @@ export default function AuditLogTab({ logs, hideHeading = false }: { logs: Audit
           </thead>
           <tbody className="divide-y divide-[rgba(0,0,0,0.06)]">
             {filtered.map((log) => (
-              <tr key={log.id} className="hover:bg-[#FAFAF6]">
+              <tr key={log.id} className="hover:bg-[#FFFFFF]">
                 <td className="px-4 py-3 text-[#6B7280] whitespace-nowrap">{formatDate(log.created_at)}</td>
                 <td className="px-4 py-3 text-[#374151]">{log.user_email ?? "Système"}</td>
                 <td className="px-4 py-3 font-semibold text-[#1A1A2E]">{log.action}</td>

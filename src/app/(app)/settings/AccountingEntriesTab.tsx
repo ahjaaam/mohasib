@@ -16,6 +16,8 @@ import { DEFAULT_EXPENSE_CATEGORY_ACCOUNTS, DEFAULT_REVENUE_CATEGORY_ACCOUNTS, g
 import { translateError } from "@/lib/errors";
 
 type Props = {
+  flat?: boolean;
+  onSaved?: () => void;
   target: "company" | "dossier";
   targetId: string;
   initialSettings: unknown;
@@ -41,9 +43,9 @@ function AccountCodeField({ value, allowedClasses, onChange, ariaLabel, optional
   allowedClasses: number[];
   onChange: (value: string) => void;
   ariaLabel: string;
+  optional?: boolean;
 }) {
   const valid = (optional && !value) || isValidAccountingAccountCode(value, allowedClasses);
-  optional?: boolean;
   const label = getAccountLabel(value);
   return (
     <div>
@@ -64,7 +66,7 @@ function AccountCodeField({ value, allowedClasses, onChange, ariaLabel, optional
   );
 }
 
-export default function AccountingEntriesTab({ target, targetId, initialSettings }: Props) {
+export default function AccountingEntriesTab({ target, targetId, initialSettings, onSaved, flat = false }: Props) {
   const supabase = createClient();
   const [settings, setSettings] = useState(() => normalizeAccountingSettings(initialSettings));
   const [saving, setSaving] = useState(false);
@@ -72,10 +74,10 @@ export default function AccountingEntriesTab({ target, targetId, initialSettings
   async function save() {
     const invalidTolerance = settings.ocrToleranceCentimes !== undefined && !isOcrTolerance(settings.ocrToleranceCentimes);
     const invalidFixed = FIELDS.some(field => !isValidAccountingAccountCode(settings[field.key], ACCOUNTING_SETTING_CLASSES[field.key]));
-    const invalidRevenue = Object.values(settings.revenueCategoryAccounts).some(account => !isValidAccountingAccountCode(account, [7]));
-    const invalidExpenses = Object.values(settings.expenseCategoryAccounts).some(account => !isValidAccountingAccountCode(account, [2, 6]));
     const invalidRounding = [settings.roundingDebitAccount, settings.roundingCreditAccount].some(account =>
       account && !isValidAccountingAccountCode(account, ROUNDING_ACCOUNT_CLASSES));
+    const invalidRevenue = Object.values(settings.revenueCategoryAccounts).some(account => !isValidAccountingAccountCode(account, [7]));
+    const invalidExpenses = Object.values(settings.expenseCategoryAccounts).some(account => !isValidAccountingAccountCode(account, [2, 6]));
     if (invalidTolerance || invalidFixed || invalidRounding || invalidRevenue || invalidExpenses) {
       toast.error("Corrigez les numéros de compte signalés avant d’enregistrer.");
       return;
@@ -92,7 +94,10 @@ export default function AccountingEntriesTab({ target, targetId, initialSettings
 
     if (error) toast.error(translateError(error));
     else if (!data) toast.error("Espace comptable introuvable ou accès insuffisant.");
-    else toast.success("Personnalisation comptable enregistrée");
+    else {
+      onSaved?.();
+      toast.success("Personnalisation comptable enregistrée");
+    }
   }
 
   function reset() {
@@ -120,14 +125,14 @@ export default function AccountingEntriesTab({ target, targetId, initialSettings
       <datalist id="mohasib-cgnc-accounts">
         {cgncAccounts.map(account => <option key={account.code} value={account.code}>{account.label}</option>)}
       </datalist>
-      <div className="rounded-xl border border-[rgba(0,0,0,0.08)] bg-white p-5">
+      <div className={flat ? "border-t border-astryx-border pt-4" : "rounded-xl border border-[rgba(0,0,0,0.08)] bg-white p-5"}>
         <h3 className="text-[13px] font-semibold text-[#1A1A2E]">Écritures automatiques</h3>
         <p className="mt-1 text-[11.5px] leading-5 text-[#6B7280]">
           Choisissez les comptes utilisés pour les prochaines écritures. Les écritures déjà générées ne seront pas modifiées.
         </p>
       </div>
 
-      <section className="rounded-xl border border-[rgba(0,0,0,0.08)] bg-white p-5">
+      <section className={flat ? "border-t border-astryx-border pt-4" : "rounded-xl border border-[rgba(0,0,0,0.08)] bg-white p-5"}>
           <h4 className="text-[12px] font-semibold text-[#1A1A2E]">Comptes de structure</h4>
           <p className="mt-1 text-[10.5px] text-[#9CA3AF]">Quel compte ce dossier utilise-t-il pour les tiers, la TVA, la banque et les réductions ? Saisissez un compte CGNC ou un sous-compte personnalisé.</p>
           <div className="mt-4 grid grid-cols-1 gap-3 md:grid-cols-2">
@@ -141,11 +146,6 @@ export default function AccountingEntriesTab({ target, targetId, initialSettings
                 </label>
               );
             })}
-          </div>
-          <div className="mt-4 rounded-lg border border-[#F1DFC5] bg-[#FFFBF5] px-3 py-2.5 text-[11px] leading-5 text-[#7A5B31]">
-            Un compte choisi manuellement lors du contrôle d’un import reste prioritaire sur le mapping automatique.
-          </div>
-      </section>
             {([
               ["roundingDebitAccount", "Compte d’écart d’arrondi au débit"],
               ["roundingCreditAccount", "Compte d’écart d’arrondi au crédit"],
@@ -162,6 +162,11 @@ export default function AccountingEntriesTab({ target, targetId, initialSettings
                 onChange={event => setSettings(current => ({ ...current, ocrToleranceCentimes: event.target.valueAsNumber }))} />
               <span className="text-[10.5px]">Les montants comptabilisés doivent toujours s’équilibrer au centime.</span>
             </label>
+          </div>
+          <div className="mt-4 rounded-lg border border-[#F1DFC5] bg-[#FFFBF5] px-3 py-2.5 text-[11px] leading-5 text-[#7A5B31]">
+            Un compte choisi manuellement lors du contrôle d’un import reste prioritaire sur le mapping automatique.
+          </div>
+      </section>
 
       <section>
         <div className="mb-3 px-1">
@@ -169,12 +174,12 @@ export default function AccountingEntriesTab({ target, targetId, initialSettings
           <p className="mt-1 text-[10.5px] text-[#9CA3AF]">Associez chaque nature d’opération au compte proposé lors de la classification automatique.</p>
         </div>
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          <CategoryMapping title="Produits / Revenus" mapping={settings.revenueCategoryAccounts} allowedClasses={[7]}
+          <CategoryMapping flat={flat} title="Produits / Revenus" mapping={settings.revenueCategoryAccounts} allowedClasses={[7]}
             defaultMapping={DEFAULT_REVENUE_CATEGORY_ACCOUNTS}
             onChange={(category, account) => setCategoryAccount("revenueCategoryAccounts", category, account)}
             onAdd={(category, account) => addCategory("revenueCategoryAccounts", category, account)}
             onRemove={category => removeCategory("revenueCategoryAccounts", category)} />
-          <CategoryMapping title="Charges / Achats" mapping={settings.expenseCategoryAccounts} allowedClasses={[2, 6]}
+          <CategoryMapping flat={flat} title="Charges / Achats" mapping={settings.expenseCategoryAccounts} allowedClasses={[2, 6]}
             defaultMapping={DEFAULT_EXPENSE_CATEGORY_ACCOUNTS}
             onChange={(category, account) => setCategoryAccount("expenseCategoryAccounts", category, account)}
             onAdd={(category, account) => addCategory("expenseCategoryAccounts", category, account)}
@@ -192,7 +197,8 @@ export default function AccountingEntriesTab({ target, targetId, initialSettings
   );
 }
 
-function CategoryMapping({ title, mapping, defaultMapping, allowedClasses, onChange, onAdd, onRemove }: {
+function CategoryMapping({ title, mapping, defaultMapping, allowedClasses, onChange, onAdd, onRemove, flat }: {
+  flat: boolean;
   title: string;
   mapping: Record<string, string>;
   defaultMapping: Record<string, string>;
@@ -202,7 +208,7 @@ function CategoryMapping({ title, mapping, defaultMapping, allowedClasses, onCha
   onRemove: (category: string) => void;
 }) {
   const [newCategory, setNewCategory] = useState("");
-  const [newAccount, setNewAccount] = useState(allowedClasses.includes(6) ? "6182" : "7131");
+  const [newAccount, setNewAccount] = useState(allowedClasses.includes(6) ? "6182" : "7124");
   const [addError, setAddError] = useState("");
 
   function submitCategory() {
@@ -225,7 +231,7 @@ function CategoryMapping({ title, mapping, defaultMapping, allowedClasses, onCha
   }
 
   return (
-    <div className="rounded-xl border border-[rgba(0,0,0,0.08)] bg-white p-5">
+    <div className={flat ? "border-t border-astryx-border pt-4" : "rounded-xl border border-[rgba(0,0,0,0.08)] bg-white p-5"}>
       <h4 className="text-[12px] font-semibold text-[#1A1A2E]">{title}</h4>
       <p className="mt-1 text-[10.5px] text-[#9CA3AF]">Que représente l’opération ? Mohasib propose ce compte après la classification OCR.</p>
       <div className="mt-4 flex flex-col gap-3">
@@ -241,7 +247,7 @@ function CategoryMapping({ title, mapping, defaultMapping, allowedClasses, onCha
         ))}
       </div>
 
-      <div className="mt-5 rounded-lg border border-dashed border-[rgba(0,0,0,0.14)] bg-[#FAFAF8] p-3">
+      <div className={flat ? "mt-5 border-t border-astryx-border pt-3" : "mt-5 rounded-lg border border-dashed border-[rgba(0,0,0,0.14)] bg-[#FAFAF8] p-3"}>
         <div className="text-[10.5px] font-semibold text-[#374151]">Ajouter une catégorie personnalisée</div>
         <div className="mt-2 grid grid-cols-1 gap-2 sm:grid-cols-[1fr_150px_auto] sm:items-start">
           <input className="input" value={newCategory} onChange={event => setNewCategory(event.target.value)} placeholder={allowedClasses.includes(6) ? "Ex. Glovo commissions" : "Ex. Ventes boissons"} aria-label={`Nouvelle catégorie ${title}`} />

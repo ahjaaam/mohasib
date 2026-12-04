@@ -13,7 +13,7 @@ ALTER TABLE dossiers
   ADD COLUMN IF NOT EXISTS invoice_prefix            TEXT DEFAULT 'F-',
   ADD COLUMN IF NOT EXISTS invoice_payment_delay     TEXT DEFAULT '30 jours',
   ADD COLUMN IF NOT EXISTS invoice_mentions_legales  TEXT,
-  ADD COLUMN IF NOT EXISTS invoice_color             TEXT DEFAULT '#C8924A';
+  ADD COLUMN IF NOT EXISTS invoice_color             TEXT DEFAULT '#c8924a';
 
 ALTER TABLE invoice_items_catalog
   ADD COLUMN IF NOT EXISTS dossier_id UUID REFERENCES public.dossiers(id) ON DELETE CASCADE;

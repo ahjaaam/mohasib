@@ -1,21 +1,21 @@
 "use client";
 
-import { nextCalendarDay, type PilotFinancialReport } from "@/lib/pilot-financial-report";
 import { journalBalanceRows, summarizeJournal } from "@/lib/finance/journal";
 import { centimesNumber } from "@/lib/finance/money";
+import { nextCalendarDay, type PilotFinancialReport } from "@/lib/pilot-financial-report";
 
 import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import { useAccountOwnerId } from "@/hooks/useAccountOwner";
 import { translateError } from "@/lib/errors";
-import { calculateTVAForPeriod, type TVACalcResult } from "@/app/(app)/tva/actions";
 import {
   PAYMENT_DEADLINE_HEADERS,
   buildClientPaymentDeadlineRows,
   buildSupplierPaymentDeadlineRows,
 } from "@/lib/payment-deadlines-export";
-import { Download, CheckCircle, AlertCircle, RefreshCw, BookMarked, FileSpreadsheet, FileText, CalendarDays, History, Archive, FolderTree } from "lucide-react";
+import { Download, CheckCircle, AlertCircle, RefreshCw, FileSpreadsheet, FileText, CalendarDays, History, Archive, FolderTree } from "lucide-react";
 import { archiveExtension, archiveName } from "@/lib/archive-filenames";
+import { NAVIGATION_ICONS } from "@/lib/navigation-icons";
 
 function fmt(n: number) {
   return n.toLocaleString("fr-MA", { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -72,7 +72,6 @@ const STEPS = [
   "Journal des Achats (Excel)",
   "Grand Livre (Excel)",
   "Balance Comptable (Excel)",
-  "Récap TVA (PDF)",
   "Synthèse Financière (PDF)",
   "Suivi des délais de paiement (Excel)",
   "Archive principale (fichiers)",
@@ -85,7 +84,6 @@ const EXPORT_DOCUMENTS = [
   { id: "purchases-xlsx", label: "Journal des Achats", format: "Excel", icon: FileSpreadsheet },
   { id: "ledger-xlsx", label: "Grand Livre (CGNC)", format: "Excel", icon: FileSpreadsheet },
   { id: "balance-xlsx", label: "Balance Comptable", format: "Excel", icon: FileSpreadsheet },
-  { id: "tva-pdf", label: "Récapitulatif TVA", format: "PDF", icon: FileText },
   { id: "summary-pdf", label: "Synthèse Financière", format: "PDF", icon: FileText },
   { id: "payment-deadlines-xlsx", label: "Délais de paiement — DGI", format: "Excel", icon: FileSpreadsheet },
   { id: "archive-main", label: "Archive principale", format: "Fichiers · ZIP", icon: Archive },
@@ -189,12 +187,6 @@ export default function ExportPage() {
       );
       const salesJournalEntries = accountingEntries.filter((entry) => entry.journal === "VT");
       const purchaseJournalEntries = accountingEntries.filter((entry) => entry.journal === "AC");
-      let vatCalculation: TVACalcResult | null = null;
-      if (selectedDocuments.has("tva-pdf") || selectedDocuments.has("summary-pdf")) {
-        const vatResult = await calculateTVAForPeriod(period.start, period.end);
-        if (vatResult.error || !vatResult.data) throw new Error(vatResult.error ?? "Calcul TVA indisponible");
-        vatCalculation = vatResult.data;
-      }
       const supplierInvoices = (receiptRes.data ?? []).filter((receipt: any) =>
         receipt.ocr_data?.document_type !== "avoir" && receipt.ocr_data?.is_supplier_invoice !== false
       );
@@ -418,69 +410,9 @@ export default function ExportPage() {
         zip.file(`05_Balance_Comptable_${safePeriod}.xlsx`, XLSX.write(wb, { bookType: "xlsx", type: "array" }));
       }
 
-      // ── 6. Récap TVA — PDF ───────────────────────────────────────────────────
-      if (selectedDocuments.has("tva-pdf")) {
-        setCurrentStep(5);
-        if (!vatCalculation) throw new Error("Calcul TVA indisponible");
-        const doc = new jsPDF();
-        let y = addHeader(doc, "RÉCAPITULATIF TVA");
-
-        const byRate = [7, 10, 14, 20].map((rate) => ({
-          rate,
-          base: vatCalculation![`ca_${rate}` as "ca_7" | "ca_10" | "ca_14" | "ca_20"],
-          vat: vatCalculation![`tva_${rate}` as "tva_7" | "tva_10" | "tva_14" | "tva_20"],
-        })).filter((row) => row.base !== 0 || row.vat !== 0);
-        const tTVAcol = vatCalculation.tva_collectee_total;
-        const tHTventes = vatCalculation.ca_total;
-        const tTVAdéd = vatCalculation.deductions_total;
-        const tHTachats = vatCalculation.deductions.reduce((sum, row) => sum + row.montant_ht, 0);
-        const netTVA = vatCalculation.tva_nette_due > 0
-          ? vatCalculation.tva_nette_due
-          : -vatCalculation.credit_tva;
-
-        doc.setFont("helvetica", "bold"); doc.setFontSize(11); doc.setTextColor(13, 21, 38);
-        doc.text("1. TVA Collectée — sur ventes", 14, y); y += 7;
-        autoTable(doc, {
-          startY: y,
-          head: [["Taux TVA", "Base HT (MAD)", "TVA Collectée (MAD)"]],
-          body: byRate.map((row) => [`${row.rate}%`, fmt(row.base), fmt(row.vat)]),
-          foot: [["TOTAL", fmt(tHTventes), fmt(tTVAcol)]],
-          styles: { fontSize: 9 },
-          headStyles: { fillColor: [13, 21, 38], textColor: 255, fontStyle: "bold" },
-          footStyles: { fillColor: [200, 146, 74], textColor: 255, fontStyle: "bold" },
-          showFoot: "lastPage", margin: { left: 14, right: 14 },
-        });
-        y = (doc as any).lastAutoTable.finalY + 12;
-
-        doc.setFont("helvetica", "bold"); doc.setFontSize(11);
-        doc.text("2. TVA Déductible — achats comptabilisés et éligibles", 14, y); y += 7;
-        autoTable(doc, {
-          startY: y,
-          head: [["Base HT (MAD)", "TVA Déductible (MAD)"]],
-          body: [[fmt(tHTachats), fmt(tTVAdéd)]],
-          styles: { fontSize: 9 },
-          headStyles: { fillColor: [13, 21, 38], textColor: 255 },
-          margin: { left: 14, right: 14 },
-        });
-        y = (doc as any).lastAutoTable.finalY + 14;
-
-        doc.setFont("helvetica", "bold"); doc.setFontSize(12);
-        doc.setTextColor(13, 21, 38);
-        doc.text("TVA Nette Due :", 14, y);
-        doc.setTextColor(netTVA >= 0 ? 220 : 5, netTVA >= 0 ? 38 : 150, 38);
-        doc.text(
-          `${fmt(Math.abs(netTVA))} MAD${netTVA < 0 ? " (crédit TVA)" : " — à verser à la DGI"}`,
-          70, y
-        );
-
-        addFooter(doc);
-        zip.file(`06_Recap_TVA_${safePeriod}.pdf`, doc.output("arraybuffer"));
-      }
-
       // ── 7. Synthèse Financière — PDF ─────────────────────────────────────────
       if (selectedDocuments.has("summary-pdf")) {
-        setCurrentStep(6);
-        if (!vatCalculation) throw new Error("Calcul TVA indisponible");
+        setCurrentStep(5);
         const doc = new jsPDF();
         addHeader(doc, "SYNTHÈSE FINANCIÈRE");
 
@@ -493,14 +425,9 @@ export default function ExportPage() {
           startY: 55,
           head: [["Indicateur", "Montant"]],
           body: [
-            ["Chiffre d'affaires TTC",   `${fmt(tRevTTC)} MAD`],
-            ["Chiffre d'affaires HT",    `${fmt(tRevHT)} MAD`],
-            ["Charges totales TTC",      `${fmt(tExpTTC)} MAD`],
+            ["Chiffre d’affaires comptable",    `${fmt(tRevHT)} MAD`],
             ["Charges totales HT",       `${fmt(tExpHT)} MAD`],
             ["Résultat net (HT)",        `${fmt(netHT)} MAD`],
-            ["TVA collectée",            `${fmt(tTVAcol)} MAD`],
-            ["TVA déductible validée",   `${fmt(tTVAdéd)} MAD`],
-            ["TVA nette due",            `${fmt(vatCalculation.tva_nette_due)} MAD`],
             ["Nombre de factures comptabilisées", String(new Set(salesJournalEntries.map((entry) => entry.source_id).filter(Boolean)).size)],
             ["Nombre d'achats comptabilisés", String(new Set(purchaseJournalEntries.map((entry) => entry.source_id).filter(Boolean)).size)],
           ],
@@ -520,7 +447,7 @@ export default function ExportPage() {
           const y2 = (doc as any).lastAutoTable.finalY + 12;
           autoTable(doc, {
             startY: y2,
-            head: [["Répartition des charges par catégorie", "Montant TTC"]],
+            head: [["Répartition des charges par compte", "Montant comptable"]],
             body: Object.entries(byCat).sort(([, a], [, b]) => b - a).map(([k, v]) => [k, `${fmt(v)} MAD`]),
             styles: { fontSize: 9 },
             headStyles: { fillColor: [200, 146, 74], textColor: 255, fontStyle: "bold" },
@@ -535,7 +462,7 @@ export default function ExportPage() {
 
       // ── 8. Délais de paiement — Excel ───────────────────────────────────────
       if (selectedDocuments.has("payment-deadlines-xlsx")) {
-        setCurrentStep(7);
+        setCurrentStep(6);
         const workbook = XLSX.utils.book_new();
         const clientRows = buildClientPaymentDeadlineRows(invoices, period);
         const supplierRows = buildSupplierPaymentDeadlineRows(supplierInvoices, period);
@@ -559,7 +486,7 @@ export default function ExportPage() {
 
       // ── 9. Main archive files ───────────────────────────────────────────────
       if (selectedDocuments.has("archive-main")) {
-        setCurrentStep(8);
+        setCurrentStep(7);
         const timestampStart = `${period.start}T00:00:00`;
         const timestampEnd = `${period.end}T23:59:59.999`;
         const [archiveReceiptsRes, archiveDocumentsRes] = await Promise.all([
@@ -599,7 +526,7 @@ export default function ExportPage() {
 
       // ── 10. All dossier archive files ───────────────────────────────────────
       if (selectedDocuments.has("archive-dossiers")) {
-        setCurrentStep(9);
+        setCurrentStep(8);
         const timestampStart = `${period.start}T00:00:00`;
         const timestampEnd = `${period.end}T23:59:59.999`;
         const [dossiersRes, dossierInvoicesRes, dossierReceiptsRes, dossierDocumentsRes] = await Promise.all([
@@ -701,12 +628,11 @@ export default function ExportPage() {
 
       {/* ─── Page header ──────────────────────────────────────────────── */}
       <div className="flex items-center gap-2.5 mb-5">
-        <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-          style={{ background: "rgba(200,146,74,0.12)" }}>
-          <BookMarked size={18} className="text-[#C8924A]" />
+        <div className="page-title-icon w-9 h-9 flex items-center justify-center flex-shrink-0">
+          <NAVIGATION_ICONS.exports size={18} />
         </div>
         <div>
-          <h1 className="text-[18px] font-bold text-[#1A1A2E] leading-none">Exports</h1>
+          <h1 className="text-[18px] font-medium text-[#1A1A2E] leading-none">Exports</h1>
           <p className="text-[11px] text-[#9CA3AF] mt-0.5">Exportez vos données comptables</p>
         </div>
       </div>
@@ -774,7 +700,7 @@ export default function ExportPage() {
               <div className="mt-0.5 text-[10.5px] text-[#9CA3AF]">Sélectionnez uniquement les fichiers dont vous avez besoin</div>
             </div>
             <div className="flex gap-2">
-              <button onClick={() => setSelectedDocuments(new Set(EXPORT_DOCUMENTS.map((document) => document.id)))} className="btn btn-sm border-[#E7D3B5] bg-[#FAF3E8] text-[#C8924A] hover:border-[#C8924A] hover:bg-[#F5E8D5]">Tout sélectionner</button>
+              <button onClick={() => setSelectedDocuments(new Set(EXPORT_DOCUMENTS.map((document) => document.id)))} className="btn btn-sm border-[#E7D3B5] bg-[#FAF3E8] text-gold hover:border-gold hover:bg-[#F5E8D5]">Tout sélectionner</button>
               <button onClick={() => setSelectedDocuments(new Set())} className="btn btn-sm border-[#D1D5DB] bg-[#F3F4F6] text-[#4B5563] hover:border-[#9CA3AF] hover:bg-[#E5E7EB]">Effacer</button>
             </div>
           </div>
@@ -789,18 +715,18 @@ export default function ExportPage() {
                   onClick={() => toggleDocument(document.id)}
                   className={`flex min-h-[68px] items-center gap-3 rounded-lg border px-3 py-3 text-left transition-colors ${
                     selected
-                      ? "border-[rgba(200,146,74,0.45)] bg-[#FFF7ED]"
-                      : "border-[rgba(0,0,0,0.08)] bg-white hover:bg-[#FAFAF6]"
+                      ? "border-gold/[0.45] bg-[#FFF7ED]"
+                      : "border-[rgba(0,0,0,0.08)] bg-white hover:bg-[#FFFFFF]"
                   }`}
                 >
-                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${selected ? "bg-[#C8924A] text-white" : "bg-[#F3F4F6] text-[#6B7280]"}`}>
+                  <span className={`flex h-9 w-9 shrink-0 items-center justify-center rounded-lg ${selected ? "bg-gold text-white" : "bg-[#F3F4F6] text-[#6B7280]"}`}>
                     <Icon size={16} />
                   </span>
                   <span className="min-w-0 flex-1">
                     <span className="block text-[11.5px] font-semibold text-[#1A1A2E]">{document.label}</span>
                     <span className="mt-0.5 block text-[10.5px] text-[#9CA3AF]">{document.format}</span>
                   </span>
-                  <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${selected ? "border-[#C8924A] bg-[#C8924A] text-white" : "border-[#D1D5DB]"}`}>
+                  <span className={`flex h-4 w-4 shrink-0 items-center justify-center rounded border ${selected ? "border-gold bg-gold text-white" : "border-[#D1D5DB]"}`}>
                     {selected && <CheckCircle size={11} />}
                   </span>
                 </button>
@@ -813,13 +739,13 @@ export default function ExportPage() {
         {generating && (
           <div className="mb-4">
             <div className="flex items-center gap-2 mb-2 text-[12.5px] text-[#1A1A2E]">
-              <RefreshCw size={13} className="animate-spin text-[#C8924A]" />
+              <RefreshCw size={13} className="animate-spin text-gold" />
               <span>{currentStep >= 0 ? STEPS[currentStep] : "Initialisation..."}</span>
               <span className="text-[#6B7280] ml-auto">({Math.max(1, progressPosition)}/{selectedDocuments.size})</span>
             </div>
             <div className="h-1.5 bg-[#F0EDE5] rounded-full overflow-hidden">
               <div
-                className="h-full bg-[#C8924A] rounded-full transition-all duration-500"
+                className="h-full bg-gold rounded-full transition-all duration-500"
                 style={{ width: `${(Math.max(1, progressPosition) / selectedDocuments.size) * 100}%` }}
               />
             </div>
@@ -854,7 +780,7 @@ export default function ExportPage() {
 
       {/* ── Export history ── */}
       <aside className="rounded-xl border border-[rgba(0,0,0,0.08)] bg-white p-5 xl:sticky xl:top-4">
-          <div className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-[#1A1A2E]"><History size={14} className="text-[#C8924A]" /> Historique des exports</div>
+          <div className="mb-3 flex items-center gap-2 text-[13px] font-semibold text-[#1A1A2E]"><History size={14} className="text-gold" /> Historique des exports</div>
           {history.length > 0 ? (
           <div className="space-y-0">
             {history.map((item, i) => (

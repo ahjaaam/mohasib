@@ -1,68 +1,13 @@
-import type { User } from "@supabase/supabase-js";
 import { AdminUsersTable, type AdminUserRow } from "@/components/admin/AdminUsersTable";
+import { AdminError, AdminPagination } from "@/components/admin/AdminPage";
 import { adminContext, formatDate } from "@/lib/admin-data";
-
-const DAY = 86_400_000;
-
+import { adminPage, adminSearch, ADMIN_PAGE_SIZE } from "@/lib/admin-query";
+type Directory = { total: number; users: Array<{ id: string; email: string; full_name: string; phone: string; created_at: string; last_sign_in_at: string | null; status: string; tickets: number; accounts: Array<{ id: string; name: string; role: string; status?: string }> }> };
 export default async function AdminUsersPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
-  const filters = await searchParams;
-  const { admin } = await adminContext();
-  const nowDate = new Date();
-  const now = nowDate.getTime();
-  const activityCutoff = new Date(now - 30 * DAY).toISOString();
-  const authResult = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-  const [companiesRes, membershipsRes, invoicesRes, documentsRes, receiptsRes, ticketsRes, notificationsRes] = await Promise.all([
-    admin.from("companies").select("id,user_id,raison_sociale,email,user_type,subscription_status,is_suspended,created_at"),
-    admin.from("user_memberships").select("user_id,user_email,company_id,role_name,status,created_at,accepted_at").neq("status", "revoked"),
-    admin.from("invoices").select("user_id,created_at").gte("created_at", activityCutoff).limit(10000),
-    admin.from("company_documents").select("user_id,created_at").gte("created_at", activityCutoff).limit(10000),
-    admin.from("receipts").select("user_id,created_at").gte("created_at", activityCutoff).limit(10000),
-    admin.from("support_tickets").select("user_id,status,created_at").neq("status", "finalisé"),
-    admin.from("notifications").select("user_id,is_read,is_dismissed,created_at").eq("is_read", false).eq("is_dismissed", false),
-  ]);
-  const users = (authResult.data.users ?? []) as User[];
-  const companies = companiesRes.data ?? [];
-  const memberships = membershipsRes.data ?? [];
-  const companyByOwner = new Map(companies.map(company => [company.user_id, company]));
-  const membershipByUser = new Map(memberships.filter(item => item.user_id).map(item => [item.user_id, item]));
-  const companyById = new Map(companies.map(company => [company.id, company]));
-  const activity = [...(invoicesRes.data ?? []), ...(documentsRes.data ?? []), ...(receiptsRes.data ?? [])];
-  const q = (filters.q ?? "").trim().toLowerCase();
-  const rows: AdminUserRow[] = users.map(user => {
-    const ownedCompany = companyByOwner.get(user.id);
-    const membership = membershipByUser.get(user.id);
-    const company = ownedCompany ?? companyById.get(membership?.company_id);
-    const userActivity = activity.filter(item => item.user_id === user.id);
-    const latestActivity = userActivity.map(item => item.created_at).filter(Boolean).sort().at(-1) ?? user.last_sign_in_at ?? user.created_at;
-    const banned = !!user.banned_until && new Date(user.banned_until).getTime() > now;
-    const status = banned || membership?.status === "suspended" ? "suspended" : !user.email_confirmed_at ? "unverified" : user.last_sign_in_at ? "active" : "invited";
-    const activityCount = userActivity.length;
-    const daysSinceActivity = latestActivity ? Math.max(0, Math.floor((now - new Date(latestActivity).getTime()) / DAY)) : 999;
-    const setupPoints = company ? 25 : 0;
-    const activityPoints = Math.min(45, activityCount * 5);
-    const recencyPoints = daysSinceActivity <= 7 ? 30 : daysSinceActivity <= 30 ? 15 : 0;
-    return {
-      id: user.id,
-      name: String(user.user_metadata?.full_name ?? ""),
-      email: user.email ?? membership?.user_email ?? "—",
-      phone: String(user.phone || user.user_metadata?.phone || "—"),
-      companyId: company?.id ?? null,
-      company: company?.raison_sociale || "Sans compte",
-      role: ownedCompany ? "Propriétaire" : membership?.role_name || "Utilisateur",
-      status,
-      createdAt: formatDate(user.created_at),
-      lastSignIn: formatDate(user.last_sign_in_at),
-      lastActivity: formatDate(latestActivity),
-      lastActivityAt: latestActivity ? new Date(latestActivity).getTime() : 0,
-      activityCount,
-      unreadCount: (notificationsRes.data ?? []).filter(item => item.user_id === user.id).length,
-      ticketCount: (ticketsRes.data ?? []).filter(item => item.user_id === user.id && !["finalisé", "cancelled"].includes(item.status)).length,
-      health: Math.min(100, setupPoints + activityPoints + recencyPoints),
-    };
-  }).filter(row => (!q || `${row.name} ${row.email} ${row.phone} ${row.company}`.toLowerCase().includes(q)) && (!filters.status || row.status === filters.status) && (!filters.role || row.role === filters.role) && (!filters.inactive || row.lastActivityAt <= now - Number(filters.inactive) * DAY));
-
-  return <div><div className="mb-5"><h1 className="text-xl font-bold">Utilisateurs</h1><p className="mt-1 text-xs text-gray-500">{rows.length} utilisateur(s) · propriétaires, collaborateurs et accès clients</p></div>
-    <form className="mb-3 grid gap-2 rounded-md border border-black/10 bg-white p-3 sm:grid-cols-5"><input name="q" defaultValue={filters.q} placeholder="Nom, email, téléphone, compte" className="input text-xs sm:col-span-2" /><select name="status" defaultValue={filters.status} className="input text-xs"><option value="">Tous les états</option>{["active", "invited", "unverified", "suspended"].map(value => <option key={value}>{value}</option>)}</select><select name="role" defaultValue={filters.role} className="input text-xs"><option value="">Tous les rôles</option><option>Propriétaire</option><option value="manager">Collaborateur</option><option value="client_portal">Client</option></select><div className="flex gap-2"><input name="inactive" type="number" min="1" defaultValue={filters.inactive} placeholder="Inactif jours" className="input min-w-0 text-xs" /><button className="rounded bg-[#0D1526] px-3 text-xs font-bold text-white">Filtrer</button></div></form>
-    <AdminUsersTable rows={rows} />
-  </div>;
+  const filters = await searchParams; const { admin } = await adminContext(); const page = adminPage(filters.page);
+  const inactive = Number(filters.inactive);
+  const { data, error } = await admin.rpc("admin_user_directory", { p_search: adminSearch(filters.q), p_status: filters.status || "", p_role: filters.role || "", p_inactive_days: Number.isSafeInteger(inactive) && inactive > 0 ? Math.min(inactive, 36500) : null, p_offset: (page - 1) * ADMIN_PAGE_SIZE });
+  const report = error ? null : data as Directory;
+  const rows: AdminUserRow[] = (report?.users ?? []).map(user => ({ id: user.id, name: user.full_name, email: user.email, phone: user.phone, status: user.status, createdAt: formatDate(user.created_at), lastSignIn: formatDate(user.last_sign_in_at), accounts: user.accounts, ticketCount: user.tickets }));
+  return <div><h1 className="text-2xl font-semibold">Utilisateurs</h1><p className="mb-5 mt-2 text-sm text-slate-500">Identités, connexions et tous les comptes associés. Le statut Auth et les accès d’équipe sont distincts.</p><form className="mb-5 grid gap-3 rounded-xl border bg-white p-4 sm:grid-cols-5"><input name="q" aria-label="Rechercher un utilisateur" defaultValue={filters.q} placeholder="Nom, email, compte" className="input sm:col-span-2" /><select name="status" aria-label="État Auth" defaultValue={filters.status} className="input"><option value="">Tous les états Auth</option>{["active", "invited", "unverified", "suspended"].map(value => <option key={value}>{value}</option>)}</select><select name="role" aria-label="Rôle" defaultValue={filters.role} className="input"><option value="">Tous les rôles</option><option>Propriétaire</option><option value="manager">Collaborateur</option><option value="client_portal">Client</option></select><div className="flex gap-2"><input aria-label="Sans connexion depuis (jours)" name="inactive" type="number" min="1" defaultValue={filters.inactive} placeholder="Sans connexion (jours)" className="input min-w-0" /><button className="rounded-lg bg-slate-900 px-3 text-xs text-white">Filtrer</button></div></form>{!report ? <AdminError message="Annuaire indisponible. Vérifiez que la migration 138 est appliquée." /> : <><AdminUsersTable rows={rows} /><AdminPagination page={page} total={report.total} base="/admin/utilisateurs" filters={filters} /></>}</div>;
 }

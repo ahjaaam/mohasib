@@ -1,15 +1,23 @@
 "use client";
 
+import DocumentStatusBadge from "@/components/DocumentStatusBadge";
+import { Button } from "@astryxdesign/core/Button";
+import { Icon } from "@astryxdesign/core/Icon";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { Popover } from "@astryxdesign/core/Popover";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+
+import { useWorkspaceState } from "@/hooks/useWorkspaceState";
+import OpenWorkspaceTab from "@/components/OpenWorkspaceTab";
+
 import { useEffect, useMemo, useState, useRef } from "react";
-import { useSearchParams } from "next/navigation";
+import { usePathname, useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
 import toast from "react-hot-toast";
 import { translateError } from "@/lib/errors";
-import {
-  Loader2, FileText, Plus, X, Search, ReceiptText, ClipboardList,
-  CheckCircle2, Send, Trash2, ThumbsDown, Upload,
-} from "lucide-react";
+import { Loader2, Plus, CheckCircle2, Send, Square, SquareCheck, Trash2, ThumbsDown, Upload, MoreHorizontal } from "lucide-react";
 import type { Invoice, InvoiceStatus, DevisStatus } from "@/types";
 import { usePlanEntitlements } from "@/hooks/usePlanEntitlements";
 import { useAccountOwnerId } from "@/hooks/useAccountOwner";
@@ -18,9 +26,12 @@ import SortableTh, { compareValues, nextSort, type SortDirection } from "@/compo
 import TableBulkActions from "@/components/TableBulkActions";
 import TableSelectionCheckbox from "@/components/TableSelectionCheckbox";
 import BulkInvoiceImportModal from "./BulkInvoiceImportModal";
-import { finalizeDraftInvoice } from "@/lib/invoice-booking-client";
+import NewInvoiceDrawer from "./new/NewInvoiceDrawer";
+import { finalizeDraftCreditNote, finalizeDraftInvoice } from "@/lib/invoice-booking-client";
 import { canPermanentlyDeleteInvoice } from "@/lib/invoice-accounting-lifecycle";
 import { invoiceVatBreakdown } from "@/lib/tva-invoice-aggregation";
+import { NAVIGATION_ICONS } from "@/lib/navigation-icons";
+import { isMissingDatabaseColumn } from "@/lib/schema-compatibility";
 
 // ── Helpers ────────────────────────────────────────────────────────────────────
 
@@ -50,7 +61,7 @@ async function sendInvoiceEmail(invoiceId: string, savedEmail?: string | null) {
   if (!response.ok) {
     throw new Error(result.message || result.error || "Erreur d'envoi email");
   }
-  return true;
+  return "Email envoyé avec succès";
 }
 
 // ── Types ──────────────────────────────────────────────────────────────────────
@@ -58,6 +69,8 @@ async function sendInvoiceEmail(invoiceId: string, savedEmail?: string | null) {
 type TabKey = "all" | InvoiceStatus | DevisStatus;
 
 type InvoiceExt = Invoice & {
+  recurring_source_invoice_id?: string | null;
+  project_billing_project_id?: string | null;
   montant_recu?: number;
   montant_paye?: number;
   reste_a_payer?: number | null;
@@ -71,16 +84,10 @@ type InvoiceSortKey = "number" | "client" | "object" | "subtotal" | "tva" | "tot
 
 const TABS: { key: TabKey; label: string }[] = [
   { key: "all",                label: "Toutes" },
-  { key: "sent",               label: "En attente" },
+  { key: "sent",               label: "Émises" },
   { key: "paid",               label: "Payées" },
   { key: "overdue",            label: "En retard" },
   { key: "draft",              label: "Brouillons" },
-];
-
-const AVOIR_TABS: { key: TabKey; label: string }[] = [
-  { key: "all",   label: "Tous" },
-  { key: "draft", label: "Brouillons" },
-  { key: "sent",  label: "Envoyés" },
 ];
 
 const DEVIS_TABS: { key: TabKey; label: string }[] = [
@@ -90,29 +97,6 @@ const DEVIS_TABS: { key: TabKey; label: string }[] = [
   { key: "accepté",  label: "Acceptés" },
   { key: "refusé",   label: "Refusés" },
 ];
-
-// Badge: [bg, textColor, label]
-const BADGE: Record<string, [string, string, string]> = {
-  paid:                 ["#D1FAE5", "#065F46",  "Payée"],
-  sent:                 ["#EFF6FF", "#1D4ED8",  "En attente"],
-  overdue:              ["#FEE2E2", "#991B1B",  "En retard"],
-  draft:                ["#F3F4F6", "#6B7280",  "Brouillon"],
-  cancelled:            ["#F3F4F6", "#6B7280",  "Annulée"],
-  partiellement_payee:  ["#EFF6FF", "#1D4ED8",  "En attente"],
-};
-
-const AVOIR_BADGE: Record<string, [string, string, string]> = {
-  draft: ["#F3F4F6", "#6B7280", "Brouillon"],
-  sent:  ["#DCFCE7", "#166534", "Envoyé"],
-};
-
-const DEVIS_BADGE: Record<string, [string, string, string]> = {
-  brouillon: ["#F3F4F6", "#6B7280",  "Brouillon"],
-  envoyé:    ["#EFF6FF", "#1D4ED8",  "Envoyé"],
-  accepté:   ["#D1FAE5", "#065F46",  "Accepté"],
-  refusé:    ["#FEE2E2", "#991B1B",  "Refusé"],
-  expiré:    ["#FEF3C7", "#92400E",  "Expiré"],
-};
 
 // ── Invoice context menu ───────────────────────────────────────────────────────
 
@@ -162,8 +146,8 @@ function InvoiceMenu({ inv, onDelete, basePath, isAvoir, canCreateAvoir }: {
   async function handleEmail() {
     setOpen(false); setEmailLoading(true);
     try {
-      const sent = await sendInvoiceEmail(inv.id, inv.clients?.email);
-      if (sent) toast.success("Email envoyé avec succès");
+      const sent = await sendInvoiceEmail(inv.id, inv.clients?.billing_email ?? inv.clients?.email);
+      if (sent) toast.success(sent);
     } catch (error: any) {
       toast.error(error.message || "Erreur d'envoi. Vérifiez votre connexion.", { duration: 5000 });
     }
@@ -214,10 +198,14 @@ function InvoiceMenu({ inv, onDelete, basePath, isAvoir, canCreateAvoir }: {
 
   const itemsByStatus: Record<string, MenuItem[]> = {
     draft: [
-      { label: "Modifier", href: `${basePath}/${inv.id}/modifier` },
+      inv.project_billing_project_id
+        ? { label: "Voir la facture", href: `${basePath}/${inv.id}` }
+        : { label: "Modifier", href: `${basePath}/${inv.id}/modifier` },
       { label: "Télécharger PDF", action: handlePdf },
-      { label: "Envoyer par WhatsApp", action: handleWhatsApp },
-      { label: "Envoyer par email", action: handleEmail },
+      ...(inv.recurring_source_invoice_id || inv.project_billing_project_id ? [] : [
+        { label: "Envoyer par WhatsApp", action: handleWhatsApp },
+        { label: "Envoyer par email", action: handleEmail },
+      ]),
       { label: "Supprimer", action: () => { setOpen(false); onDelete(inv.id); }, red: true },
     ],
     sent: [
@@ -269,6 +257,11 @@ function InvoiceMenu({ inv, onDelete, basePath, isAvoir, canCreateAvoir }: {
       (!isAvoir || !AVOIR_EXCLUDED.includes(item.label))
       && (canCreateAvoir || item.label !== "Créer un avoir")
       && (item.label !== "Supprimer" || canDelete));
+  if (isAvoir) {
+    items.forEach((item) => {
+      if (item.label === "Voir la facture") item.label = "Voir l’avoir";
+    });
+  }
   if (inv.source_document_id) {
     items.unshift({
       label: "Document original",
@@ -322,7 +315,7 @@ function InvoiceMenu({ inv, onDelete, basePath, isAvoir, canCreateAvoir }: {
                 href={item.href}
                 data-permission={permissionFor(item.label)}
                 onClick={() => setOpen(false)}
-                className="block px-4 py-2 text-[13px] text-[#1A1A2E] hover:bg-[#FAFAF6] transition-colors"
+                className="block px-4 py-2 text-[13px] text-[#1A1A2E] hover:bg-[#FFFFFF] transition-colors"
               >
                 {item.label}
               </Link>
@@ -331,7 +324,7 @@ function InvoiceMenu({ inv, onDelete, basePath, isAvoir, canCreateAvoir }: {
                 key={item.label}
                 data-permission={permissionFor(item.label)}
                 onClick={item.action}
-                className="w-full text-left px-4 py-2 text-[13px] hover:bg-[#FAFAF6] transition-colors"
+                className="w-full text-left px-4 py-2 text-[13px] hover:bg-[#FFFFFF] transition-colors"
                 style={{ color: item.red ? "#DC2626" : "#1A1A2E" }}
               >
                 {item.label}
@@ -403,7 +396,7 @@ function DevisMenu({ inv, onDelete, onAccept, onRefuse, onConvert }: {
     setOpen(false); setEmailLoading(true);
     try {
       const sent = await sendInvoiceEmail(inv.id, inv.clients?.email);
-      if (sent) toast.success("Email envoyé avec succès");
+      if (sent) toast.success(sent);
     } catch (error: any) {
       toast.error(error.message || "Erreur d'envoi. Vérifiez votre connexion.", { duration: 5000 });
     }
@@ -475,7 +468,7 @@ function DevisMenu({ inv, onDelete, onAccept, onRefuse, onConvert }: {
               key={item.label}
               data-permission={permissionFor(item.label)}
               onClick={item.action}
-              className="w-full text-left px-4 py-2 text-[13px] hover:bg-[#FAFAF6] transition-colors"
+              className="w-full text-left px-4 py-2 text-[13px] hover:bg-[#FFFFFF] transition-colors"
               style={{ color: item.red ? "#DC2626" : item.green ? "#059669" : "#1A1A2E" }}
             >
               {item.label}
@@ -491,48 +484,112 @@ function DevisMenu({ inv, onDelete, onAccept, onRefuse, onConvert }: {
 
 type PageMode = "factures" | "avoirs" | "devis";
 
+function normalizePageMode(mode?: string | null): PageMode {
+  return mode === "devis" ? "devis" : "factures";
+}
+
 export default function InvoicesPage({ dossierId: propDossierId, initialMode, facturesTitle = "Factures" }: { dossierId?: string; initialMode?: PageMode; facturesTitle?: string } = {}) {
   const entitlements = usePlanEntitlements();
   const ownerId = useAccountOwnerId();
   const { period: globalPeriod } = useGlobalPeriod();
+  const pathname = usePathname();
   const searchParams = useSearchParams();
   const requestedSearch = searchParams.get("q") ?? "";
   const dossierId = propDossierId ?? searchParams.get("dossier_id");
   const basePath = dossierId ? `/comptable-pro/dossiers/${dossierId}/factures` : "/factures";
+  const newInvoiceOpen = searchParams.get("newInvoice") === "1";
+  const newInvoiceParams = new URLSearchParams(searchParams);
+  newInvoiceParams.set("newInvoice", "1");
   const [invoices, setInvoices] = useState<InvoiceExt[]>([]);
-  const [mode, setMode] = useState<PageMode>((searchParams.get("mode") as PageMode) ?? initialMode ?? "factures");
-  const [tab, setTab] = useState<TabKey>("all");
-  const [searchState, setSearchState] = useState({ source: requestedSearch, value: requestedSearch });
+  const [mode, setMode] = useWorkspaceState<PageMode>("invoices.mode", normalizePageMode(searchParams.get("mode") ?? initialMode));
+  const [savedTab, setSavedTab] = useWorkspaceState<TabKey>("invoices.tab", "all");
+  const requestedPaidTab = searchParams.get("statut") === "paid";
+  const tab = mode === "factures" && requestedPaidTab ? "paid" : savedTab;
+  const [searchState, setSearchState] = useWorkspaceState("invoices.searchState", { source: requestedSearch, value: requestedSearch });
   const search = searchState.source === requestedSearch ? searchState.value : requestedSearch;
   const setSearch = (value: string) => setSearchState({ source: requestedSearch, value });
-  const [dateFrom, setDateFrom] = useState("");
-  const [dateTo, setDateTo] = useState("");
+  const [dateFrom, setDateFrom] = useWorkspaceState("invoices.dateFrom", "");
+  const [dateTo, setDateTo] = useWorkspaceState("invoices.dateTo", "");
   const [loading, setLoading] = useState(true);
-  const [sortKey, setSortKey] = useState<InvoiceSortKey>("date");
-  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
-  const [selectedIds, setSelectedIds] = useState<Set<string>>(new Set());
+  const [loadFailed, setLoadFailed] = useState(false);
+  const [sortKey, setSortKey] = useWorkspaceState<InvoiceSortKey>("invoices.sortKey", "date");
+  const [sortDirection, setSortDirection] = useWorkspaceState<SortDirection>("invoices.sortDirection", "desc");
+  const [selectedIds, setSelectedIds] = useWorkspaceState<Set<string>>("invoices.selectedIds", new Set());
+  const [selectionMode, setSelectionMode] = useState(() => selectedIds.size > 0);
   const [bulkBusy, setBulkBusy] = useState(false);
   const [bulkImportOpen, setBulkImportOpen] = useState(false);
+  const [bulkImportType, setBulkImportType] = useState<"facture" | "avoir_client">("facture");
+  const [actionsOpen, setActionsOpen] = useState(false);
+  const actionsRef = useRef<HTMLDivElement>(null);
   const supabase = createClient();
 
+  function setTab(nextTab: TabKey) {
+    setSavedTab(nextTab);
+    if (requestedPaidTab) {
+      const url = new URL(window.location.href);
+      url.searchParams.delete("statut");
+      window.history.replaceState(null, "", url);
+    }
+  }
+
   useEffect(() => {
+    if (!actionsOpen) return;
+    function closeMenus(event: MouseEvent) {
+      const target = event.target as Node;
+      if (!actionsRef.current?.contains(target)) setActionsOpen(false);
+    }
+    function closeOnEscape(event: KeyboardEvent) {
+      if (event.key === "Escape") {
+        setActionsOpen(false);
+      }
+    }
+    document.addEventListener("mousedown", closeMenus);
+    document.addEventListener("keydown", closeOnEscape);
+    return () => {
+      document.removeEventListener("mousedown", closeMenus);
+      document.removeEventListener("keydown", closeOnEscape);
+    };
+  }, [actionsOpen]);
+
+  const [appliedPeriod, setAppliedPeriod] = useWorkspaceState("invoices.appliedPeriod", "");
+  useEffect(() => {
+    const periodKey = `${globalPeriod.start}:${globalPeriod.end}`;
+    if (appliedPeriod === periodKey) return;
     setDateFrom(globalPeriod.start);
     setDateTo(globalPeriod.end);
-  }, [globalPeriod.start, globalPeriod.end]);
+    setAppliedPeriod(periodKey);
+  }, [globalPeriod.start, globalPeriod.end, appliedPeriod, setAppliedPeriod, setDateFrom, setDateTo]);
 
   async function load() {
+    setLoadFailed(false);
     if (!ownerId) {
       setInvoices([]);
       setLoading(false);
       return;
     }
-    const query = supabase.from("invoices").select("*, clients(id, name, email, phone)");
-    const { data } = await (dossierId
-      ? query.eq("dossier_id", dossierId)
-      : query.eq("user_id", ownerId).is("dossier_id", null))
-      .order("created_at", { ascending: false });
-    setInvoices((data ?? []) as InvoiceExt[]);
-    setLoading(false);
+    function fetchInvoices(includeBillingEmail: boolean) {
+      const query = supabase.from("invoices").select(includeBillingEmail
+        ? "*, clients(id, name, email, phone, billing_email)"
+        : "*, clients(id, name, email, phone)");
+      return (dossierId
+        ? query.eq("dossier_id", dossierId)
+        : query.eq("user_id", ownerId).is("dossier_id", null))
+        .order("created_at", { ascending: false });
+    }
+
+    try {
+      let result = await fetchInvoices(true);
+      if (isMissingDatabaseColumn(result.error, "clients", "billing_email")) {
+        result = await fetchInvoices(false);
+      }
+      if (result.error) throw result.error;
+      setInvoices((result.data ?? []) as InvoiceExt[]);
+    } catch (error) {
+      console.error("[factures] Invoice list unavailable", error);
+      setLoadFailed(true);
+    } finally {
+      setLoading(false);
+    }
   }
 
   async function acceptDevis(id: string) {
@@ -569,27 +626,28 @@ export default function InvoicesPage({ dossierId: propDossierId, initialMode, fa
   }
 
   useEffect(() => { load(); }, []);
+  const [appliedMode, setAppliedMode] = useWorkspaceState("invoices.appliedMode", "");
   useEffect(() => {
     const requestedMode = searchParams.get("mode");
-    setMode(requestedMode === "avoirs" || requestedMode === "devis"
-      ? requestedMode
-      : initialMode ?? "factures");
-  }, [initialMode, searchParams]);
-  useEffect(() => {
-    if (!entitlements.features.avoirs && mode === "avoirs") setMode("factures");
-  }, [entitlements.features.avoirs, mode]);
-
+    const nextMode = normalizePageMode(requestedMode ?? initialMode);
+    if (appliedMode === nextMode) return;
+    setMode(nextMode);
+    setAppliedMode(nextMode);
+  }, [initialMode, searchParams, appliedMode, setAppliedMode, setMode]);
   async function deleteInvoice(id: string) {
     const invoice = invoices.find((item) => item.id === id);
+    const isAvoir = (invoice as any)?.invoice_type === "avoir_client";
     if (!invoice || !canPermanentlyDeleteInvoice(invoice.status, (invoice as any).invoice_type)) {
-      toast.error("Une facture finalisée ne peut pas être supprimée. Créez un avoir pour la corriger.");
+      toast.error(isAvoir
+        ? "Un avoir émis ne peut pas être supprimé."
+        : "Une facture finalisée ne peut pas être supprimée. Créez un avoir pour la corriger.");
       return;
     }
-    if (!confirm("Supprimer cette facture ?")) return;
+    if (!confirm(`Supprimer ${isAvoir ? "cet avoir" : "cette facture"} ?`)) return;
     const { error } = await supabase.from("invoices").delete().eq("id", id);
     if (error) { toast.error("Erreur lors de la suppression"); return; }
     setInvoices((prev) => prev.filter((i) => i.id !== id));
-    toast.success("Facture supprimée");
+    toast.success(isAvoir ? "Avoir supprimé" : "Facture supprimée");
   }
 
   function toggleSelected(id: string) {
@@ -601,19 +659,16 @@ export default function InvoicesPage({ dossierId: propDossierId, initialMode, fa
     });
   }
 
-  const factures = invoices.filter(
-    (i) => !(i as any).invoice_type || (i as any).invoice_type === "facture"
-  );
-  const avoirs = invoices.filter(
-    (i) => (i as any).invoice_type === "avoir_client"
+  const billingDocuments = invoices.filter(
+    (i) => (i as any).invoice_type !== "devis"
   );
   const devis = invoices.filter(
     (i) => (i as any).invoice_type === "devis"
   );
 
-  const modeInvoices = mode === "avoirs" ? avoirs : mode === "devis" ? devis : factures;
+  const modeInvoices = mode === "devis" ? devis : billingDocuments;
 
-  const activeTabs = mode === "avoirs" ? AVOIR_TABS : mode === "devis" ? DEVIS_TABS : TABS;
+  const activeTabs = mode === "devis" ? DEVIS_TABS : TABS;
 
   const tabCounts = activeTabs.reduce((acc, t) => {
     acc[t.key] = t.key === "all"
@@ -636,7 +691,8 @@ export default function InvoicesPage({ dossierId: propDossierId, initialMode, fa
       return (
         i.invoice_number.toLowerCase().includes(q) ||
         ((i as any).clients?.name ?? "").toLowerCase().includes(q) ||
-        (mode === "devis" && ((i as any).devis_objet ?? "").toLowerCase().includes(q))
+        (mode === "devis" && ((i as any).devis_objet ?? "").toLowerCase().includes(q)) ||
+        (mode === "factures" && ((i as any).avoir_reason ?? "").toLowerCase().includes(q))
       );
     })
     .filter((i) => {
@@ -672,7 +728,8 @@ export default function InvoicesPage({ dossierId: propDossierId, initialMode, fa
   const visibleIds = sorted.map((invoice) => invoice.id);
   const allVisibleSelected = visibleIds.length > 0 && visibleIds.every((id) => selectedIds.has(id));
   const someVisibleSelected = visibleIds.some((id) => selectedIds.has(id));
-  const selectedInvoices = invoices.filter((invoice) => selectedIds.has(invoice.id));
+  const selectedInvoices = modeInvoices.filter((invoice) => selectedIds.has(invoice.id));
+  const selectedInvoiceIds = selectedInvoices.map((invoice) => invoice.id);
 
   function toggleAllVisible() {
     setSelectedIds((current) => {
@@ -685,11 +742,9 @@ export default function InvoicesPage({ dossierId: propDossierId, initialMode, fa
 
   async function bulkSetStatus() {
     if (!selectedInvoices.length) return;
-    const noun = mode === "avoirs" ? "avoir" : "facture";
     const plural = selectedInvoices.length > 1;
-    const targetStatus = mode === "avoirs" ? `envoyé${plural ? "s" : ""}` : "en attente";
     if (!confirm(
-      `Confirmer : marquer ${selectedInvoices.length} ${noun}${plural ? "s" : ""} sélectionné${plural ? "s" : ""} comme ${targetStatus} ?`
+      `Confirmer l’émission de ${selectedInvoices.length} document${plural ? "s" : ""} sélectionné${plural ? "s" : ""} ?`
     )) return;
     setBulkBusy(true);
 
@@ -702,13 +757,14 @@ export default function InvoicesPage({ dossierId: propDossierId, initialMode, fa
         return;
       }
       try {
-        await Promise.all(selectedInvoices.map((invoice) => finalizeDraftInvoice(invoice.id, dossierId)));
+        await Promise.all(selectedInvoices.map((invoice) =>
+          (invoice as any).invoice_type === "avoir_client"
+            ? finalizeDraftCreditNote(invoice.id, dossierId)
+            : finalizeDraftInvoice(invoice.id, dossierId)
+        ));
       } catch (error) {
         failed = error;
       }
-    } else {
-      const { error } = await supabase.from("invoices").update({ status: "sent" }).in("id", [...selectedIds]);
-      failed = error;
     }
 
     setBulkBusy(false);
@@ -736,7 +792,7 @@ export default function InvoicesPage({ dossierId: propDossierId, initialMode, fa
     const { error } = await supabase.from("invoices").update({
       devis_status: status,
       [timestampField]: new Date().toISOString(),
-    }).in("id", [...selectedIds]);
+    }).in("id", selectedInvoiceIds);
     setBulkBusy(false);
     if (error) {
       toast.error(translateError(error));
@@ -757,190 +813,232 @@ export default function InvoicesPage({ dossierId: propDossierId, initialMode, fa
       toast.error("La sélection contient une facture finalisée. Utilisez un avoir pour la corriger.");
       return;
     }
-    const label = mode === "factures" ? "facture" : mode === "avoirs" ? "avoir" : "devis";
+    const label = mode === "factures" ? "document" : "devis";
     if (!confirm(`Supprimer ${selectedInvoices.length} ${label}${selectedInvoices.length > 1 ? "s" : ""} sélectionné${selectedInvoices.length > 1 ? "s" : ""} ?`)) return;
     setBulkBusy(true);
-    const { error } = await supabase.from("invoices").delete().in("id", [...selectedIds]);
+    const { error } = await supabase.from("invoices").delete().in("id", selectedInvoiceIds);
     setBulkBusy(false);
     if (error) {
       toast.error(translateError(error));
       return;
     }
-    setInvoices((current) => current.filter((invoice) => !selectedIds.has(invoice.id)));
+    setInvoices((current) => current.filter((invoice) => !selectedInvoiceIds.includes(invoice.id)));
     setSelectedIds(new Set());
     toast.success(`${selectedInvoices.length} élément${selectedInvoices.length > 1 ? "s" : ""} supprimé${selectedInvoices.length > 1 ? "s" : ""}`);
   }
 
-  const hasFilters = search || dateFrom || dateTo;
+  const hasFilters = Boolean(search || dateFrom || dateTo || tab !== "all");
+
+  function closeNewInvoice() {
+    const url = new URL(window.location.href);
+    if (url.pathname !== pathname || !url.searchParams.has("newInvoice")) return;
+    url.searchParams.delete("newInvoice");
+    url.searchParams.delete("client_id");
+    window.history.replaceState(null, "", url);
+  }
 
   return (
     <div>
+      {ownerId && (
+        <NewInvoiceDrawer
+          open={newInvoiceOpen}
+          userId={ownerId}
+          dossierId={dossierId ?? undefined}
+          clientId={searchParams.get("client_id")}
+          backHref={basePath}
+          onClose={closeNewInvoice}
+          onSaved={load}
+        />
+      )}
       <BulkInvoiceImportModal
-        key={mode}
+        key={bulkImportType}
         open={bulkImportOpen}
         dossierId={dossierId}
-        documentType={mode === "avoirs" ? "avoir_client" : "facture"}
+        documentType={bulkImportType}
         onClose={() => setBulkImportOpen(false)}
         onImported={load}
       />
       {/* ─── Page header ──────────────────────────────────────────────────── */}
       <div className="mb-5 flex flex-col items-stretch justify-between gap-4 xl:flex-row xl:items-center">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-            style={{ background: "rgba(200,146,74,0.12)" }}>
-            {mode === "avoirs"
-              ? <ReceiptText size={18} className="text-[#C8924A]" />
-              : mode === "devis"
-              ? <ClipboardList size={18} className="text-[#C8924A]" />
-              : <FileText size={18} className="text-[#C8924A]" />
-            }
+          <div className="page-title-icon flex h-9 w-9 flex-shrink-0 items-center justify-center">
+            {mode === "devis"
+                ? <NAVIGATION_ICONS.quotes size={18} />
+                : <NAVIGATION_ICONS.invoices size={18} />}
           </div>
           <div>
-            <h1 className="text-[18px] font-bold text-[#1A1A2E] leading-none">
-              {mode === "avoirs" ? "Avoirs clients" : mode === "devis" ? "Devis" : facturesTitle}
+            <h1 className="text-[18px] font-medium text-[#1A1A2E] leading-none">
+              {mode === "devis" ? "Devis" : facturesTitle}
             </h1>
             <p className="text-[11px] text-[#9CA3AF] mt-0.5">
-              {mode === "avoirs" ? "Avoirs et notes de crédit émis" : mode === "devis" ? "Propositions commerciales envoyées aux clients" : "Gérez et suivez vos factures clients"}
+              {mode === "devis" ? "Propositions commerciales envoyées aux clients" : "Gérez et suivez vos factures et avoirs clients"}
             </p>
           </div>
         </div>
-        {mode === "avoirs" ? (
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center xl:shrink-0">
-            <button data-permission="invoice:create" onClick={() => setBulkImportOpen(true)} className="ui-control inline-flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-3.5 text-[12px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8924A] sm:h-9 sm:w-auto border-[#D7DADF] bg-white text-[#374151] hover:border-[#B8BEC8] hover:bg-[#F8F9FB]">
-              <Upload size={15} strokeWidth={1.75} aria-hidden="true" /> Importer des avoirs client
-            </button>
-            <Link data-permission="invoice:create" href={`${basePath}/avoirs/nouveau`}
-              className="ui-control inline-flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-3.5 text-[12px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8924A] sm:h-9 sm:w-auto border-[#111621] bg-[#111621] text-white hover:border-[#25334B] hover:bg-[#25334B]">
-              <Plus size={15} strokeWidth={1.75} aria-hidden="true" /> Nouvel avoir client
-            </Link>
-          </div>
-        ) : mode === "devis" ? (
+        {mode === "devis" ? (
           <Link data-permission="invoice:create" href="/devis/nouveau"
-            className="ui-control inline-flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-3.5 text-[12px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8924A] sm:h-9 sm:w-auto border-[#111621] bg-[#111621] text-white hover:border-[#25334B] hover:bg-[#25334B]">
+            className="ui-control inline-flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-3.5 text-[12px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold sm:h-9 sm:w-auto border-[#111621] bg-[#111621] text-white hover:border-[#25334B] hover:bg-[#25334B]">
             <Plus size={15} strokeWidth={1.75} aria-hidden="true" /> Nouveau Devis
           </Link>
         ) : (
-          <div className="flex flex-col gap-2 sm:flex-row sm:items-center xl:shrink-0">
-            <button data-permission="invoice:create" onClick={() => setBulkImportOpen(true)} className="ui-control inline-flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-3.5 text-[12px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8924A] sm:h-9 sm:w-auto border-[#D7DADF] bg-white text-[#374151] hover:border-[#B8BEC8] hover:bg-[#F8F9FB]">
-              <Upload size={15} strokeWidth={1.75} aria-hidden="true" /> Importer des factures
-            </button>
-            <Link data-permission="invoice:create" href={`${basePath}/nouvelle`} className="ui-control inline-flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-3.5 text-[12px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8924A] sm:h-9 sm:w-auto border-[#111621] bg-[#111621] text-white hover:border-[#25334B] hover:bg-[#25334B]">
-              <Plus size={15} strokeWidth={1.75} aria-hidden="true" /> Nouvelle facture
+          <div className="flex flex-wrap items-center gap-2 xl:shrink-0">
+            <Link data-permission="invoice:create" href={ownerId ? `${basePath}?${newInvoiceParams}` : `${basePath}/nouvelle`} scroll={false} aria-haspopup="dialog" className="ui-control workspace-action-filled inline-flex items-center justify-center whitespace-nowrap rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-workspace-accent">
+              <Plus size={13} strokeWidth={1.75} aria-hidden="true" /> Nouvelle facture
             </Link>
+            <div ref={actionsRef} className="relative">
+              <button
+                type="button"
+                onClick={() => setActionsOpen((open) => !open)}
+                aria-label="Plus d’actions sur les factures et avoirs"
+                aria-expanded={actionsOpen}
+                aria-haspopup="menu"
+                className="ui-control workspace-action-icon flex items-center justify-center rounded-lg border border-[#D7DADF] bg-white text-[#374151] transition-colors hover:border-[#B8BEC8] hover:bg-[#F8F9FB]"
+              >
+                <MoreHorizontal size={13} aria-hidden="true" />
+              </button>
+              {actionsOpen && (
+                <div role="menu" className="absolute right-0 top-[calc(100%+6px)] z-50 min-w-[230px] rounded-lg border border-black/10 bg-white p-1.5 shadow-[0_12px_30px_rgba(13,21,38,0.14)]">
+                  {entitlements.features.avoirs && (
+                    <Link
+                      data-permission="invoice:create"
+                      role="menuitem"
+                      href={`${basePath}/avoirs/nouveau`}
+                      onClick={() => setActionsOpen(false)}
+                      className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-[12px] font-medium text-[#374151] transition-colors hover:bg-[#F4F3ED] hover:text-[#111621]"
+                    >
+                      <Plus size={15} strokeWidth={1.75} aria-hidden="true" /> Nouvel avoir
+                    </Link>
+                  )}
+                  <button
+                    data-permission="invoice:create"
+                    role="menuitem"
+                    type="button"
+                    onClick={() => { setActionsOpen(false); setBulkImportType("facture"); setBulkImportOpen(true); }}
+                    className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-[12px] font-medium text-[#374151] transition-colors hover:bg-[#F4F3ED] hover:text-[#111621]"
+                  >
+                    <Upload size={15} aria-hidden="true" /> Importer des factures
+                  </button>
+                  {entitlements.features.avoirs && (
+                    <button
+                      data-permission="invoice:create"
+                      role="menuitem"
+                      type="button"
+                      onClick={() => { setActionsOpen(false); setBulkImportType("avoir_client"); setBulkImportOpen(true); }}
+                      className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-[12px] font-medium text-[#374151] transition-colors hover:bg-[#F4F3ED] hover:text-[#111621]"
+                    >
+                      <Upload size={15} aria-hidden="true" /> Importer des avoirs client
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
           </div>
         )}
       </div>
 
-      {/* ─── Mode tabs ────────────────────────────────────────────────────── */}
-      {mode !== "devis" && <div className="tabs mb-5 overflow-x-auto">
-        {([
-          { key: "factures", label: "Factures",       count: factures.length },
-          { key: "avoirs",   label: "Avoirs clients",  count: avoirs.length },
-        ] as { key: PageMode; label: string; count: number }[]).filter(item => item.key !== "avoirs" || entitlements.features.avoirs).map(({ key, label, count }) => (
-          <button
-            key={key}
-            onClick={() => {
-              setMode(key);
-              setTab("all");
-              setSearch("");
-              setDateFrom("");
-              setDateTo("");
-              setSelectedIds(new Set());
-            }}
-            className={`tab flex flex-shrink-0 items-center gap-1.5 whitespace-nowrap ${mode === key ? "active" : ""}`}
-          >
-            {label}
-            {count > 0 && (
-              <span className={`flex h-5 min-w-5 items-center justify-center px-1 text-[9.5px] font-bold ${
-                mode === key ? "bg-[rgba(13,21,38,0.08)] text-[#0D1526]" : "bg-[#F1F2F4] text-[#9298A3]"
-              }`}>{count}</span>
-            )}
-          </button>
-        ))}
-      </div>}
-
-      {/* ─── Search, dates and status filters ─────────────────────────────── */}
-      <div className="mb-4 flex flex-col gap-2 border border-[#E6E5DF] bg-[#FAFAF7] px-3 py-2.5 xl:flex-row xl:items-center xl:justify-between">
-        <div className="flex flex-wrap items-center gap-2">
-          <div className="relative">
-            <Search size={13} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#9CA3AF]" />
-            <input
-              type="text"
-              value={search}
-              onChange={(e) => setSearch(e.target.value)}
-              placeholder="Client ou N° facture..."
-              className="h-8 w-[210px] border border-[rgba(0,0,0,0.10)] bg-white pl-8 pr-8 text-[11.5px] focus:border-[#9CA3AF] focus:outline-none"
-            />
-            {search && (
-              <button onClick={() => setSearch("")}
-                className="absolute right-2.5 top-1/2 -translate-y-1/2 text-[#9CA3AF] hover:text-[#6B7280]">
-                <X size={12} />
+      <HStack as="section" aria-label="Filtres des documents" vAlign="center" wrap="wrap" gap={2} padding={2}
+        className="mb-4 rounded-xl border border-astryx-border bg-settings-sidebar">
+        <HStack role="group" aria-label="Filtrer par statut" vAlign="center" gap={0.5} wrap="wrap"
+          className="max-w-full shrink-0">
+          {activeTabs.map(({ key, label }) => {
+            const isActive = tab === key;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => { setTab(key); setSelectedIds(new Set()); }}
+                aria-pressed={isActive}
+                className="inline-flex min-h-8 items-center gap-1.5 whitespace-nowrap rounded-lg border border-transparent px-2 text-xs font-medium text-astryx-secondary transition-colors hover:bg-astryx-hover hover:text-astryx-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-workspace-accent aria-pressed:border-astryx-border aria-pressed:bg-astryx-surface aria-pressed:text-astryx-text"
+              >
+                {label}
+                {key !== "all" && tabCounts[key] > 0 && (
+                  <Text type="supporting" color="secondary" hasTabularNumbers>{tabCounts[key]}</Text>
+                )}
               </button>
+            );
+          })}
+        </HStack>
+
+        <TextInput
+          type="search"
+          size="sm"
+          htmlName="invoice-search"
+          autoComplete="off"
+          label="Rechercher par client ou numéro de document"
+          isLabelHidden
+          value={search}
+          onChange={setSearch}
+          onKeyDown={event => { if (event.key === "Escape") setSearch(""); }}
+          placeholder="Client ou n° de document…"
+          enterKeyHint="search"
+          startIcon="search"
+          hasClear
+          containerClassName="min-w-32 flex-1 sm:min-w-48"
+          controlClassName="!border-0 !bg-gray-100 focus-within:outline focus-within:outline-2 focus-within:outline-workspace-accent [html[data-theme=dark]_&]:!bg-[--color-background-card]"
+        />
+
+        <HStack vAlign="center" gap={1} className="shrink-0">
+          <Popover
+            label="Filtrer par période"
+            closeButtonLabel="Fermer le filtre de période"
+            alignment="end"
+            presentation="adaptive"
+            content={(
+              <VStack gap={3}>
+                <VStack as="label" gap={1}>
+                  <Text type="label">Date de début</Text>
+                  <input type="date" name="invoice-date-from" value={dateFrom}
+                    onChange={event => setDateFrom(event.target.value)}
+                    className="w-full rounded-md border border-astryx-border bg-astryx-surface px-2 py-1.5 text-sm text-astryx-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-workspace-accent" />
+                </VStack>
+                <VStack as="label" gap={1}>
+                  <Text type="label">Date de fin</Text>
+                  <input type="date" name="invoice-date-to" value={dateTo}
+                    onChange={event => setDateTo(event.target.value)}
+                    className="w-full rounded-md border border-astryx-border bg-astryx-surface px-2 py-1.5 text-sm text-astryx-text focus-visible:outline focus-visible:outline-2 focus-visible:outline-workspace-accent" />
+                </VStack>
+              </VStack>
             )}
-          </div>
-          <input
-            type="date"
-            value={dateFrom}
-            onChange={(e) => setDateFrom(e.target.value)}
-            title="À partir du"
-            className="h-8 w-[142px] border border-[rgba(0,0,0,0.10)] bg-white px-2.5 text-[11.5px] focus:border-[#9CA3AF] focus:outline-none"
-          />
-          <input
-            type="date"
-            value={dateTo}
-            onChange={(e) => setDateTo(e.target.value)}
-            title="Jusqu'au"
-            className="h-8 w-[142px] border border-[rgba(0,0,0,0.10)] bg-white px-2.5 text-[11.5px] focus:border-[#9CA3AF] focus:outline-none"
+          >
+            <Button
+              type="button"
+              label={dateFrom || dateTo ? "Période filtrée" : "Filtrer par période"}
+              variant="ghost"
+              size="sm"
+              isIconOnly
+              icon={<Icon icon="calendar" color={dateFrom || dateTo ? "accent" : "inherit"} />}
+            />
+          </Popover>
+          <Button
+            type="button"
+            label="Sélectionner"
+            tooltip="Sélectionner"
+            variant="ghost"
+            size="sm"
+            isIconOnly
+            aria-pressed={selectionMode}
+            icon={<Icon icon={selectionMode ? SquareCheck : Square} />}
+            onClick={() => { if (selectionMode) setSelectedIds(new Set()); setSelectionMode(!selectionMode); setActionsOpen(false); }}
           />
           {hasFilters && (
-            <button
-              onClick={() => { setSearch(""); setDateFrom(""); setDateTo(""); }}
-              aria-label="Effacer les filtres"
-              title="Effacer les filtres"
-              className="flex h-8 w-8 items-center justify-center border border-[rgba(0,0,0,0.18)] bg-white text-[#6B7280] transition-colors hover:bg-[#F0EDE5] hover:text-[#1A1A2E]"
-            >
-              <X size={12} />
-            </button>
+            <Button
+              type="button"
+              label="Réinitialiser"
+              tooltip="Réinitialiser les filtres"
+              variant="ghost"
+              size="sm"
+              isIconOnly
+              icon={<Icon icon="close" />}
+              onClick={() => { setSearch(""); setTab("all"); setDateFrom(""); setDateTo(""); setSelectedIds(new Set()); }}
+            />
           )}
-        </div>
-
-        <div className="overflow-x-auto">
-          <div className="flex min-w-max items-center gap-1.5">
-            {activeTabs.map(({ key, label }) => {
-              const isActive = tab === key;
-              return (
-                <button
-                  key={key}
-                  type="button"
-                  onClick={() => {
-                    setTab(key);
-                    setSelectedIds(new Set());
-                  }}
-                  aria-pressed={isActive}
-                  className={`flex h-8 flex-shrink-0 items-center whitespace-nowrap border px-3 text-[11.5px] font-medium transition-colors ${
-                    isActive
-                      ? "border-[#C9CACD] bg-[#F0F1F3] text-[#4B5563]"
-                      : "border-transparent text-[#374151] hover:border-[#DAD9D3] hover:bg-white hover:text-[#1A1A2E]"
-                  }`}
-                >
-                  {label}
-                  {key !== "all" && tabCounts[key] > 0 && (
-                    <span className={`ml-2 flex h-[18px] min-w-[18px] items-center justify-center px-1 text-[9px] font-bold ${
-                      isActive ? "bg-[#737B88] text-white" : "bg-[#ECEEF1] text-[#858C98]"
-                    }`}>
-                      {tabCounts[key]}
-                    </span>
-                  )}
-                </button>
-              );
-            })}
-          </div>
-        </div>
-      </div>
+        </HStack>
+      </HStack>
 
       <TableBulkActions
-        count={selectedIds.size}
-        noun={mode === "factures" ? "facture" : mode === "avoirs" ? "avoir" : "devis"}
+        tone="neutral"
+        count={selectedInvoices.length}
+        noun={mode === "factures" ? "document" : "devis"}
         busy={bulkBusy}
         onClear={() => setSelectedIds(new Set())}
       >
@@ -951,22 +1049,11 @@ export default function InvoicesPage({ dossierId: propDossierId, initialMode, fa
               type="button"
               disabled={bulkBusy}
               onClick={bulkSetStatus}
-              className="btn btn-sm border-[#BFDBFE] bg-white text-[#1D4ED8] disabled:opacity-50"
+              className="btn btn-sm border-[#D7DADF] bg-white text-[#374151] hover:bg-[#F3F4F6] disabled:opacity-50"
             >
-              <Send size={13} /> Marquer en attente
+              <Send size={13} /> Émettre / envoyer
             </button>
           </>
-        )}
-        {mode === "avoirs" && (
-          <button
-            data-permission="invoice:create"
-            type="button"
-            disabled={bulkBusy}
-            onClick={bulkSetStatus}
-            className="btn btn-sm border-[#BFDBFE] bg-white text-[#1D4ED8] disabled:opacity-50"
-          >
-            <Send size={13} /> Marquer envoyés
-          </button>
         )}
         {mode === "devis" && (
           <>
@@ -995,7 +1082,7 @@ export default function InvoicesPage({ dossierId: propDossierId, initialMode, fa
           type="button"
           disabled={bulkBusy}
           onClick={bulkDelete}
-          className="btn btn-sm border-[#FECACA] bg-white text-[#DC2626] disabled:opacity-50"
+          className="btn btn-sm border-[#D7DADF] bg-white text-[#374151] hover:bg-[#F3F4F6] disabled:opacity-50"
         >
           {bulkBusy ? <Loader2 size={13} className="animate-spin" /> : <Trash2 size={13} />}
           Supprimer
@@ -1007,15 +1094,17 @@ export default function InvoicesPage({ dossierId: propDossierId, initialMode, fa
         <table>
           <thead>
             <tr>
-              <th className="w-10">
-                <TableSelectionCheckbox
-                  checked={allVisibleSelected}
-                  indeterminate={someVisibleSelected && !allVisibleSelected}
-                  onChange={toggleAllVisible}
-                  label="Sélectionner les lignes affichées"
-                />
-              </th>
-              <SortableTh sortKey="number" label={mode === "avoirs" ? "N° Avoir" : mode === "devis" ? "N° Devis" : "N° Facture"} activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
+              {selectionMode && (
+                <th className="table-selection-cell">
+                  <TableSelectionCheckbox tone="neutral"
+                    checked={allVisibleSelected}
+                    indeterminate={someVisibleSelected && !allVisibleSelected}
+                    onChange={toggleAllVisible}
+                    label="Sélectionner les lignes affichées"
+                  />
+                </th>
+              )}
+              <SortableTh sortKey="number" label={mode === "devis" ? "N° Devis" : "N° Facture / Avoir"} activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
               <SortableTh sortKey="client" label="Client" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
               {mode === "devis"
                 ? <SortableTh sortKey="object" label="Objet" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
@@ -1023,12 +1112,10 @@ export default function InvoicesPage({ dossierId: propDossierId, initialMode, fa
                   <SortableTh sortKey="subtotal" label="HT" align="left" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
                   <SortableTh sortKey="tva" label="TVA" align="left" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
                 </>}
-              <SortableTh sortKey={mode === "devis" ? "subtotal" : "total"} label={mode === "avoirs" ? "Montant crédité" : mode === "devis" ? "Total HT" : "TTC / Paiement"} align="left" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
+              <SortableTh sortKey={mode === "devis" ? "subtotal" : "total"} label={mode === "devis" ? "Total HT" : "TTC / Paiement"} align="left" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
               {mode === "devis" && <SortableTh sortKey="total" label="TTC" align="left" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />}
               <SortableTh sortKey="date" label="Date" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
-              {mode === "avoirs"
-                ? <SortableTh sortKey="object" label="Motif" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
-                : <SortableTh sortKey="due" label={mode === "devis" ? "Expiration" : "Échéance"} activeKey={sortKey} direction={sortDirection} onSort={handleSort} />}
+              <SortableTh sortKey="due" label={mode === "devis" ? "Expiration" : "Échéance"} activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
               <SortableTh sortKey="status" label="Statut" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
               <th></th>
             </tr>
@@ -1036,20 +1123,29 @@ export default function InvoicesPage({ dossierId: propDossierId, initialMode, fa
           <tbody>
             {loading && (
               <tr>
-                <td colSpan={10} className="loading-cell">
+                <td colSpan={selectionMode ? 10 : 9} className="loading-cell">
                   Chargement...
                 </td>
               </tr>
             )}
-            {!loading && filtered.length === 0 && (
+            {!loading && loadFailed && (
               <tr>
-                <td colSpan={10} className="empty-cell">
+                <td colSpan={selectionMode ? 10 : 9} className="empty-cell">
+                  <p role="alert">Impossible de charger les documents.</p>
+                  <Button label="Réessayer" size="sm" onClick={() => {
+                    setLoading(true);
+                    void load();
+                  }} />
+                </td>
+              </tr>
+            )}
+            {!loading && !loadFailed && filtered.length === 0 && (
+              <tr>
+                <td colSpan={selectionMode ? 10 : 9} className="empty-cell">
                   <p className="text-[#6B7280] text-[12.5px]">
-                    {mode === "avoirs"
-                      ? "Aucun avoir client. Créez votre premier avoir lorsque vous devez corriger une facture."
-                      : mode === "devis"
+                    {mode === "devis"
                         ? "Aucun devis. Créez votre première proposition commerciale."
-                        : "Aucune facture. Créez votre première facture et envoyez-la à votre client."}
+                        : "Aucune facture ou avoir. Créez votre premier document et envoyez-le à votre client."}
                   </p>
                 </td>
               </tr>
@@ -1059,37 +1155,36 @@ export default function InvoicesPage({ dossierId: propDossierId, initialMode, fa
 
               if (mode === "devis") {
                 const ds = (inv as any).devis_status as string ?? "brouillon";
-                const [bg, color, label] = DEVIS_BADGE[ds] ?? ["#F3F4F6", "#6B7280", ds];
                 const expiryDate = (inv as any).devis_expiry_date as string | null;
                 const today = new Date().toISOString().slice(0, 10);
                 const isExpired = expiryDate && expiryDate < today && ds !== "accepté" && ds !== "refusé";
                 return (
-                  <tr key={inv.id} className={selectedIds.has(inv.id) ? "bg-[#FAF3E8]" : undefined}>
+                  <tr key={inv.id} className={selectedIds.has(inv.id) ? "bg-[#F3F4F6]" : undefined}>
+                    {selectionMode && (
+                      <td className="table-selection-cell">
+                        <TableSelectionCheckbox tone="neutral"
+                          checked={selectedIds.has(inv.id)}
+                          onChange={() => toggleSelected(inv.id)}
+                          label={`Sélectionner ${inv.invoice_number}`}
+                        />
+                      </td>
+                    )}
                     <td>
-                      <TableSelectionCheckbox
-                        checked={selectedIds.has(inv.id)}
-                        onChange={() => toggleSelected(inv.id)}
-                        label={`Sélectionner ${inv.invoice_number}`}
-                      />
-                    </td>
-                    <td>
-                      <span className="font-medium text-[#6B7280]">{inv.invoice_number}</span>
+                      <span className="font-medium text-[#525866]">{inv.invoice_number}</span>
+                      <OpenWorkspaceTab href={`${basePath}/${inv.id}`} title={`Devis ${inv.invoice_number}`} />
                     </td>
                     <td>{(inv as any).clients?.name ?? "—"}</td>
-                    <td className="text-[#6B7280] text-[11.5px] max-w-[120px] truncate">
+                    <td className="text-[#525866] text-[11.5px] max-w-[120px] truncate">
                       {(inv as any).devis_objet ?? "—"}
                     </td>
-                    <td className="whitespace-nowrap text-left text-[#6B7280]">{fmt(Number(inv.subtotal))}</td>
-                    <td className="whitespace-nowrap text-left font-semibold">{fmt(totalTtc)}</td>
-                    <td className="text-[#6B7280]">{fmtDate(inv.issue_date)}</td>
-                    <td className={isExpired ? "text-[#DC2626]" : "text-[#6B7280]"}>
+                    <td className="whitespace-nowrap text-left text-[#525866]">{fmt(Number(inv.subtotal))}</td>
+                    <td className="whitespace-nowrap text-left">{fmt(totalTtc)}</td>
+                    <td className="text-[#525866]">{fmtDate(inv.issue_date)}</td>
+                    <td className={isExpired ? "text-[#DC2626]" : "text-[#525866]"}>
                       {expiryDate ? fmtDate(expiryDate) : "—"}
                     </td>
                     <td>
-                      <span className="table-status-badge"
-                        style={{ backgroundColor: bg, color }}>
-                        {label}
-                      </span>
+                      <DocumentStatusBadge status={ds} />
                     </td>
                     <td>
                       <DevisMenu
@@ -1104,64 +1199,58 @@ export default function InvoicesPage({ dossierId: propDossierId, initialMode, fa
                 );
               }
 
+              const isAvoir = (inv as any).invoice_type === "avoir_client";
               const status = inv.status as string;
-              const badgeMap = mode === "avoirs" ? AVOIR_BADGE : BADGE;
-              const [bg, color, label] = badgeMap[status] ?? ["#F3F4F6", "#6B7280", status];
+              const vatBreakdown = invoiceVatBreakdown(inv)
+                .map((line) => `TVA ${line.rate}% ${isAvoir ? "- " : ""}${fmt(line.tax)}`)
+                .join(" · ");
 
               return (
-                <tr key={inv.id} className={selectedIds.has(inv.id) ? "bg-[#FAF3E8]" : undefined}>
-                  <td>
-                    <TableSelectionCheckbox
-                      checked={selectedIds.has(inv.id)}
-                      onChange={() => toggleSelected(inv.id)}
-                      label={`Sélectionner ${inv.invoice_number}`}
-                    />
-                  </td>
-                  <td>
-                    <Link href={`${basePath}/${inv.id}`}
-                      className="font-medium text-[#6B7280] transition-colors hover:text-[#C8924A]">
-                      {inv.invoice_number}
-                    </Link>
-                  </td>
-                  <td>{(inv as any).clients?.name ?? "—"}</td>
-                  <td className="whitespace-nowrap text-left text-[#6B7280]">
-                    {mode === "avoirs" ? "- " : ""}{fmt(Number(inv.subtotal))}
-                  </td>
-                  <td className="whitespace-nowrap text-left text-[#6B7280]">
-                    {mode === "avoirs" ? "- " : ""}{fmt(Number(inv.tax_amount))}
-                    <div className="mt-0.5 text-[9.5px] text-[#9CA3AF]">
-                      {invoiceVatBreakdown(inv).map((line) => `TVA ${line.rate}% ${mode === "avoirs" ? "- " : ""}${fmt(line.tax)}`).join(" · ") || "—"}
-                    </div>
-                  </td>
-                  <td className="text-left">
-                    {mode === "avoirs" ? (
-                      <span className="font-semibold text-[#1A1A2E]">- {fmt(totalTtc)}</span>
-                    ) : (
-                      <span className="font-semibold">{fmt(totalTtc)}</span>
-                    )}
-                  </td>
-                  <td className="text-[#6B7280]">{fmtDate(inv.issue_date)}</td>
-                  {mode === "avoirs" ? (
-                    <td className="text-[#6B7280] text-[11.5px]">
-                      {(inv as any).avoir_reason ?? "—"}
-                    </td>
-                  ) : (
-                    <td className={status === "overdue" ? "text-[#DC2626]" : "text-[#6B7280]"}>
-                      {inv.due_date ? fmtDate(inv.due_date) : "—"}
+                <tr key={inv.id} className={selectedIds.has(inv.id) ? "bg-[#F3F4F6]" : undefined}>
+                  {selectionMode && (
+                    <td className="table-selection-cell">
+                      <TableSelectionCheckbox tone="neutral"
+                        checked={selectedIds.has(inv.id)}
+                        onChange={() => toggleSelected(inv.id)}
+                        label={`Sélectionner ${inv.invoice_number}`}
+                      />
                     </td>
                   )}
                   <td>
-                    <span className="table-status-badge"
-                      style={{ backgroundColor: bg, color }}>
-                      {label}
-                    </span>
+                    <Link href={`${basePath}/${inv.id}`}
+                      className="font-medium text-[#525866] transition-colors hover:text-gold">
+                      {inv.invoice_number}
+                    </Link>
+                    {isAvoir && <span className="ml-2 rounded bg-[#F1F2F4] px-1.5 py-0.5 text-[9px] font-medium uppercase tracking-wide text-[#6B7280]">Avoir</span>}
+                    <OpenWorkspaceTab href={`${basePath}/${inv.id}`} title={`${isAvoir ? "Avoir" : "Facture"} ${inv.invoice_number}`} />
+                  </td>
+                  <td>{(inv as any).clients?.name ?? "—"}</td>
+                  <td className="whitespace-nowrap text-left text-[#525866]">
+                    {isAvoir ? "- " : ""}{fmt(Number(inv.subtotal))}
+                  </td>
+                  <td className="whitespace-nowrap text-left text-[#525866]" title={vatBreakdown || undefined}>
+                    {isAvoir ? "- " : ""}{fmt(Number(inv.tax_amount))}
+                  </td>
+                  <td className="text-left">
+                    {isAvoir ? (
+                      <span className="text-[#525866]">- {fmt(totalTtc)}</span>
+                    ) : (
+                      <span>{fmt(totalTtc)}</span>
+                    )}
+                  </td>
+                  <td className="text-[#525866]">{fmtDate(inv.issue_date)}</td>
+                  <td className={status === "overdue" ? "text-[#DC2626]" : "text-[#525866]"} title={isAvoir ? ((inv as any).avoir_reason ?? undefined) : undefined}>
+                    {isAvoir ? "—" : inv.due_date ? fmtDate(inv.due_date) : "—"}
+                  </td>
+                  <td>
+                    <DocumentStatusBadge status={status} documentType={inv.invoice_type} />
                   </td>
                   <td>
                     <InvoiceMenu
                       inv={inv}
                       onDelete={deleteInvoice}
                       basePath={basePath}
-                      isAvoir={mode === "avoirs"}
+                      isAvoir={isAvoir}
                       canCreateAvoir={entitlements.features.avoirs}
                     />
                   </td>

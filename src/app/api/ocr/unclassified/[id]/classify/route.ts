@@ -28,7 +28,7 @@ export async function POST(request: NextRequest, { params }: { params: Promise<{
     .eq("user_id", ownerId)
     .maybeSingle();
   if (!receipt || receipt.document_area !== "unclassified" || !receipt.storage_path) {
-    return NextResponse.json({ error: "Document à classer introuvable." }, { status: 404 });
+    return NextResponse.json({ error: "Document signalé introuvable." }, { status: 404 });
   }
 
   const permission = await authorizePermission("document", "create", { dossierId: receipt.dossier_id });

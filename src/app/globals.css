@@ -1,19 +1,30 @@
-@import url('https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@300;400;500;600;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap');
+@import url('https://fonts.googleapis.com/css2?family=Ledger&family=Manrope:wght@300&family=Plus+Jakarta+Sans:wght@300;400;500;600;700;800&display=swap');
 
 .font-serif-display { font-family: var(--font-serif); }
-@tailwind base;
+/* Keep Tailwind's reset below Astryx's component styles. */
+@layer reset {
+  @tailwind base;
+
+  /* Important declarations in this first layer outrank the global button reset. */
+  .mohasib-app button.sidebar-chat-launcher {
+    border-radius: theme('borderRadius.2xl') !important;
+  }
+}
 @tailwind components;
 @tailwind utilities;
 
+
 :root {
-  --font-jakarta: 'Plus Jakarta Sans', 'Inter', sans-serif;
-  --font-serif: 'Instrument Serif', Georgia, serif;
-  --font-inter: 'Inter', sans-serif;
+  --font-jakarta: 'Plus Jakarta Sans', sans-serif;
+  --font-manrope: 'Manrope', sans-serif;
+  --font-serif: 'Ledger', Georgia, serif;
   --navy: #0D1526;
   --navy2: #19274A;
-  --gold: #C8924A;
-  --gold2: #E8B47A;
-  --cream: #FAFAF6;
+  --action-background: #F4E9CD;
+  --action-foreground: #1A1A2E;
+  --action-border: rgba(0, 0, 0, 0.07);
+  --action-hover-border: var(--gold);
+  --cream: #FFFFFF;
   --cream2: #F0EDE5;
   --border: rgba(0,0,0,0.08);
   --border2: rgba(0,0,0,0.14);
@@ -24,6 +35,7 @@
   /* Mohasib geometry: sharp structure, restrained controls, clear status cues. */
   --radius-interface: 0px;
   --radius-control: 6px;
+  --radius-button: 8px;
   --radius-compact: 6px;
   --radius-pill: 9999px;
   --control-height: 40px;
@@ -39,7 +51,7 @@
   html {
     min-width: 320px;
     overflow-x: clip;
-    font-family: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
+    font-family: 'Plus Jakarta Sans', -apple-system, BlinkMacSystemFont, 'Segoe UI', system-ui, sans-serif;
   }
 
   @media (prefers-reduced-motion: no-preference) {
@@ -48,10 +60,20 @@
     }
   }
   body {
-    @apply bg-[#FAFAF6] text-[#1A1A2E];
+    @apply bg-[#FFFFFF] text-[#1A1A2E];
     min-width: 320px;
     overflow-x: clip;
   }
+
+  html:has(.mohasib-app),
+  html:has(.mohasib-app) body {
+    block-size: 100%;
+    overflow: hidden;
+    overflow: clip;
+    background-color: light-dark(var(--color-workspace-canvas), var(--color-background-body));
+    overscroll-behavior: none;
+  }
+
   * { box-sizing: border-box; }
 
   /* Keep scrollable areas discoverable while giving scrollbars a quiet style. */
@@ -62,14 +84,13 @@
   }
 
   /*
-   * Tailwind radius utilities remain in component markup for semantic sizing,
-   * while the design token controls their rendered shape globally. This also
-   * covers third-party portals such as toast notifications and date pickers.
+   * Keep structural elements sharp by default without locking the cascade.
+   * Component classes and inline styles must be able to opt into a radius.
    */
   *,
   *::before,
   *::after {
-    border-radius: var(--radius-interface) !important;
+    border-radius: var(--radius-interface);
   }
 
   /* Interactive affordances get just enough softness to read as controls. */
@@ -110,6 +131,179 @@
     border-radius: var(--radius-interface) !important;
   }
 
+  .workspace-tab-bar {
+    position: relative;
+    display: flex;
+    height: 34px;
+    flex: 0 0 auto;
+    align-items: stretch;
+    background: #111621;
+    overflow: visible;
+  }
+  .workspace-tabs {
+    scrollbar-width: thin;
+    background: #111621;
+  }
+  .workspace-tab-add {
+    position: relative;
+    display: flex;
+    flex: 0 0 38px;
+    align-items: center;
+    justify-content: center;
+    background: #111621;
+  }
+  .workspace-tab-add__button {
+    display: inline-flex;
+    width: 28px;
+    height: 28px;
+    align-items: center;
+    justify-content: center;
+    border: 0;
+    border-radius: 5px !important;
+    background: transparent;
+    color: rgba(255, 255, 255, 0.78);
+    transition: background 120ms ease, color 120ms ease;
+  }
+  .workspace-tab-add__button:hover,
+  .workspace-tab-add__button[aria-expanded="true"] {
+    background: rgba(255, 255, 255, 0.12);
+    color: #FFFFFF;
+  }
+  .workspace-tab-add__menu {
+    position: absolute;
+    z-index: 70;
+    top: calc(100% + 5px);
+    right: 5px;
+    display: grid;
+    width: 230px;
+    max-height: min(360px, calc(100vh - 130px));
+    overflow-y: auto;
+    padding: 6px;
+    border: 1px solid rgba(17, 22, 33, 0.12);
+    border-radius: 8px !important;
+    background: #FFFFFF;
+    box-shadow: 0 14px 34px rgba(17, 22, 33, 0.2);
+  }
+  .workspace-tab-add__item {
+    display: flex;
+    min-width: 0;
+    align-items: center;
+    gap: 9px;
+    padding: 9px 10px;
+    border: 0;
+    border-radius: 5px !important;
+    background: transparent;
+    color: #273044;
+    font-size: 12px;
+    font-weight: 550;
+    text-align: left;
+  }
+  .workspace-tab-add__item:hover,
+  .workspace-tab-add__item:focus-visible {
+    background: #F1F2F4;
+    color: #111621;
+    outline: none;
+  }
+  .workspace-tab-add__item > svg { flex: 0 0 auto; }
+  .workspace-tab-add__item > span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .workspace-tab {
+    --workspace-tab-fill: #ebedf3;
+    position: relative;
+    isolation: isolate;
+    display: inline-flex;
+    align-items: center;
+    flex: 0 0 auto;
+    min-width: 138px;
+    max-width: 232px;
+    height: 30px;
+    margin-top: 4px;
+    margin-right: -8px;
+    padding-right: 12px;
+    border: 0;
+    border-bottom: 0;
+    border-radius: 8px 0 0 0 !important;
+    background: linear-gradient(to right, var(--workspace-tab-fill) calc(100% - 32px), transparent calc(100% - 32px));
+    color: #273044;
+    cursor: grab;
+    transition: background 120ms ease, color 120ms ease, opacity 120ms ease, transform 120ms ease, box-shadow 120ms ease;
+  }
+  .workspace-tab::before {
+    position: absolute;
+    z-index: -1;
+    top: 0;
+    right: 0;
+    width: 32px;
+    height: 100%;
+    border-radius: 0 8px 0 0 !important;
+    background: var(--workspace-tab-fill);
+    transform: skewX(30deg);
+    transform-origin: bottom right;
+    content: "";
+    pointer-events: none;
+  }
+  .workspace-tab::after {
+    position: absolute;
+    z-index: -1;
+    right: -8px;
+    bottom: 0;
+    width: 8px;
+    height: 8px;
+    border-radius: 0 !important;
+    background: radial-gradient(circle at top right, transparent 7.5px, var(--workspace-tab-fill) 8px);
+    transform: skewX(30deg);
+    transform-origin: bottom left;
+    content: "";
+    pointer-events: none;
+  }
+  .workspace-tab:not(.workspace-tab--active):hover {
+    --workspace-tab-fill: #dfe3ec;
+    color: #111621;
+  }
+  .workspace-tab:active { cursor: grabbing; }
+  .workspace-tab--dragging {
+    opacity: 0.58;
+    box-shadow: 0 5px 14px rgba(0, 0, 0, 0.2);
+    transform: translateY(-1px);
+  }
+  .workspace-tab--active {
+    --workspace-tab-fill: #FFFFFF;
+    z-index: 2;
+    color: #111621;
+  }
+  .workspace-tab__label, .workspace-tab__close {
+    display: inline-flex;
+    height: 100%;
+    align-items: center;
+    border: 0;
+    background: transparent;
+    color: inherit;
+  }
+  .workspace-tab__label {
+    min-width: 0;
+    flex: 1;
+    gap: 7px;
+    overflow: hidden;
+    padding: 0 3px 0 12px;
+    font-size: 11px;
+    font-weight: 550;
+    text-align: left;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    cursor: inherit;
+  }
+  .workspace-tab__label > svg { flex: 0 0 auto; }
+  .workspace-tab__label > span { overflow: hidden; text-overflow: ellipsis; }
+  .workspace-tab__close {
+    justify-content: center;
+    width: 26px;
+    flex: 0 0 26px;
+    margin-right: 8px;
+    opacity: 0.58;
+    cursor: pointer;
+  }
+  .workspace-tab__close:hover { opacity: 1; }
+  .workspace-tab__dirty { flex: 0 0 auto; font-size: 9px; color: var(--gold); }
+
   input[type="color"]::-webkit-color-swatch,
   input[type="color"]::-moz-color-swatch {
     border-radius: var(--radius-pill) !important;
@@ -127,28 +321,98 @@
   border-radius: 18px !important;
 }
 
+.chat-content-column {
+  box-sizing: border-box;
+  width: calc(100% - 64px);
+  max-width: 720px;
+  min-width: 0;
+  margin-inline: auto !important;
+}
+
+@media (max-width: 767px) {
+  .chat-content-column {
+    width: calc(100% - 24px);
+  }
+}
+
 .chat-composer {
   border-radius: 16px !important;
 }
 
+.chat-mention-picker {
+  border-radius: 16px !important;
+}
+
+.chat-mention-option {
+  border-radius: 8px !important;
+}
+
+.chat-mention-editor:empty::before {
+  content: attr(data-placeholder);
+  color: #9a9a9a;
+  pointer-events: none;
+}
+
+.chat-inline-mention {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  margin-inline: 2px;
+  padding: 1px 8px;
+  border: 1px solid #e2d8c8;
+  border-radius: 6px !important;
+  background: #f6f1e8;
+  color: #725126;
+  font-size: 0.9em;
+  font-weight: 500;
+  line-height: 20px;
+  vertical-align: baseline;
+  white-space: nowrap;
+  user-select: all;
+}
+
+.chat-inline-mention > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .chat-send-button {
-  border-radius: 12px !important;
+  border-radius: 0 !important;
 }
 
 .table-status-badge {
   display: inline-block;
   padding: 2px 8px;
-  border: 0;
+  border: 1px solid rgba(17, 22, 33, 0.10);
   border-radius: 0 !important;
+  background: #F4F3EE;
+  color: #374151;
   font-size: 11px;
   font-weight: 600;
   line-height: 16px;
   white-space: nowrap;
 }
 
+.table-status-badge--compact {
+  padding: 1px 6px;
+  font-size: 10px;
+  line-height: 14px;
+}
+
+.table-status-badge--paid {
+  border-color: rgba(17, 22, 33, 0.10);
+  background: #F4F3EE;
+  color: #374151;
+}
+
+.table-status-badge--draft {
+  background: #F4F3EE;
+  color: #374151;
+}
+
 /* Product feedback: preserve the library's compact sizing in Mohasib's UI. */
 .mohasib-toaster {
-  font-family: var(--font-inter);
+  font-family: var(--font-jakarta);
 }
 
 .mohasib-toast {
@@ -161,157 +425,525 @@
 }
 
 .revenue-expense-chart {
-  --revenue-chart-color: #4F7CAC;
-  --expense-chart-color: #0D1526;
-}
-
-[data-sidebar-theme="cream"] .revenue-expense-chart {
   --revenue-chart-color: #5E86B3;
   --expense-chart-color: #C58B78;
 }
 
-/* Cream top-bar controls need a quiet edge against the cream shell. */
-[data-sidebar-theme="cream"] .app-topbar-workspace[aria-expanded="false"],
-[data-sidebar-theme="cream"] .app-topbar-period[aria-expanded="false"],
-[data-sidebar-theme="cream"] #app-global-search:not(:focus) {
+/* Top-bar controls use the same quiet edge as the dashboard shell. */
+.app-topbar-period[aria-expanded="false"] {
   border-color: rgba(13, 21, 38, 0.10) !important;
 }
 
-.app-topbar--cream .app-topbar-workspace,
-.app-topbar--cream .app-topbar-period,
-.app-topbar--cream #app-global-search {
+.app-topbar .app-topbar-period {
   background: #FFFFFF !important;
 }
 
-/* Keep the cream top-bar actions quiet and consistent with sidebar icons. */
-.app-topbar--cream :is(
+.app-topbar :is(.app-search-field, .app-company-menu-trigger, button[aria-controls="app-global-search-panel"]) {
+  background-color: var(--color-topbar-field);
+  border: var(--topbar-control-border-width) solid var(--color-topbar-control-border);
+  color: var(--color-topbar-field-text);
+}
+
+.app-topbar :is(.app-company-menu-trigger, button[aria-controls="app-global-search-panel"]):is(:hover, [aria-expanded="true"]) {
+  background-color: color-mix(in srgb, var(--color-topbar-field) 90%, var(--color-topbar-field-text));
+}
+
+.app-topbar .app-search-field {
+  border-radius: var(--radius-button);
+}
+
+.app-topbar .app-search-field input::placeholder {
+  color: color-mix(in srgb, currentColor 72%, transparent);
+}
+
+.app-topbar :is(.app-topbar-search-icon, .app-company-menu-trigger > svg) {
+  color: var(--color-workspace-navigation-icon-secondary);
+}
+
+.app-topbar .app-search-filter-button {
+  background-color: var(--color-topbar-field-highlight);
+  color: inherit;
+}
+
+.app-topbar .app-search-filter-button:is(:hover, [aria-expanded="true"]) {
+  background-color: var(--color-topbar-field-border);
+}
+
+.app-topbar .app-topbar-avatar {
+  --workspace-button-radius: var(--radius-pill);
+}
+
+.app-topbar .app-topbar-avatar .astryx-avatar-fallback {
+  background-color: var(--color-topbar-avatar);
+  color: var(--color-on-topbar-avatar);
+  font-weight: var(--font-weight-semibold);
+}
+
+.app-topbar .app-notification-count {
+  background-color: var(--color-notification-count);
+  color: var(--color-on-workspace-navigation);
+}
+
+/* Keep top-bar actions quiet and consistent with sidebar icons. */
+.app-topbar :is(
+  .app-topbar-icon-action,
   button[aria-label="Importer un document"],
+  button[aria-label="Analyse du document en cours"],
+  button[aria-label="Ouvrir le menu"],
   a[aria-label="Exports"],
   a[aria-label="Exports — accès restreint"],
-  button[aria-label^="Ouvrir la boîte de réception"],
-  button[aria-label="Besoin d'aide"],
   button[aria-label="Ouvrir Mohasib Agent"],
   button[aria-label="Ouvrir À faire ensuite"]
 ) {
   border-color: transparent !important;
   background: transparent !important;
-  color: #4F514C !important;
+  color: var(--color-on-workspace-navigation) !important;
 }
 
-.app-topbar--cream :is(
+.app-topbar .app-topbar-icon-action:active,
+.app-topbar :is(
+  .app-topbar-icon-action,
   button[aria-label="Importer un document"],
+  button[aria-label="Ouvrir le menu"],
   a[aria-label="Exports"],
   a[aria-label="Exports — accès restreint"],
-  button[aria-label^="Ouvrir la boîte de réception"],
-  button[aria-label="Besoin d'aide"],
   button[aria-label="Ouvrir Mohasib Agent"],
   button[aria-label="Ouvrir À faire ensuite"]
 ):is(:hover, [aria-expanded="true"]) {
   border-color: transparent !important;
-  background: transparent !important;
-  color: #4F514C !important;
+  background: var(--workspace-navigation-hover) !important;
 }
 
-/* The page reads as one calm, elevated surface inside the application shell. */
+.app-topbar nav a:not([aria-current="page"]),
+.app-topbar a:is([href^="tel:"], [data-guest-sign-in]) {
+  color: var(--color-on-workspace-navigation);
+}
+
+.app-topbar nav a:not([aria-current="page"]):is(:hover, :focus-visible) {
+  background-color: var(--workspace-navigation-hover);
+}
+
+.mohasib-app {
+  --workspace-background: var(--theme-base, var(--color-workspace-canvas));
+  --workspace-control-surface: var(--color-workspace-chrome);
+  --workspace-topbar-height: theme('spacing.14');
+  --workspace-topbar-space: var(--workspace-topbar-height);
+  --workspace-page-padding-top: 1.875rem;
+}
+
+.mohasib-app {
+  --workspace-navigation-fill: var(--color-workspace-navigation);
+  --workspace-navigation-hover: color-mix(in srgb, var(--color-workspace-navigation) 86%, white);
+}
+
+/* Let the workspace consume the full main column with no unused outer gutter. */
+.mohasib-app,
+.mohasib-app :is(.app-content-frame, .app-content-surface, .workspace-page-surface) {
+  background: var(--workspace-background);
+}
+
 .app-content-frame {
-  background: #111621;
+  border-radius: 0;
 }
 
-.app-content-surface {
-  background: #FAFAF6;
+.mohasib-app .app-content-surface > .workspace-page-surface {
+  min-height: 0;
+  margin: 0;
+  border-radius: 0 !important;
+  overflow: auto;
+  scrollbar-gutter: stable both-edges;
+  overscroll-behavior: none;
 }
 
-.sidebar-nav-item {
-  position: relative;
-  isolation: isolate;
+.mohasib-app .app-content-surface > .workspace-page-surface[data-topbar-visible] {
+  /* Start the scrollport below the fixed header. */
+  margin-block-start: var(--workspace-topbar-space);
 }
 
-.sidebar-nav-item::before {
-  position: absolute;
-  z-index: -1;
-  inset: 4px 0;
+.mohasib-app .sidebar-chat-launcher {
+  background: transparent !important;
+  border: 0;
+}
+
+.mohasib-app :is(.app-topbar, .app-sidebar) {
+  border-width: 0;
+  border-radius: 0 !important;
+  background-color: var(--workspace-navigation-fill);
+  color: var(--color-on-workspace-navigation);
+}
+
+.mohasib-app .app-sidebar {
+  border-end-end-radius: var(--workspace-navigation-radius) !important;
+}
+
+.floating-chat-toolbar .astryx-button:not(.floating-chat-toolbar-control) {
+  color: var(--gold);
+}
+
+.floating-chat-toolbar .astryx-button:is(:hover, :active, [aria-expanded="true"]):not(.floating-chat-toolbar-control, :disabled, [aria-disabled="true"]) {
+  background-color: color-mix(in srgb, var(--color-workspace-navigation) 86%, white);
+  color: var(--gold);
+}
+
+.floating-chat-toolbar .floating-chat-toolbar-control {
+  background: transparent !important;
+  color: var(--color-text-secondary);
+}
+
+html:not([data-theme="dark"]) .floating-chat-toolbar .floating-chat-toolbar-control {
+  color: color-mix(in srgb, var(--color-text-primary) 45%, var(--color-text-secondary));
+}
+
+.floating-chat-toolbar .floating-chat-toolbar-control:is(:hover, :active):not(:disabled, [aria-disabled="true"]) {
+  background-color: var(--color-overlay-hover) !important;
+  color: var(--color-text-primary);
+}
+
+.sidebar-chat-panel .sidebar-chat-panel-surface {
+  background-color: var(--color-workspace-chrome);
+  border-inline-start-width: 0;
+  border-radius: 0;
+}
+
+html:not([data-theme="dark"]) .sidebar-chat-panel .sidebar-chat-panel-surface {
+  background-image: linear-gradient(
+    155deg,
+    color-mix(in srgb, var(--color-floating-chat-send) 21%, var(--color-workspace-chrome)),
+    var(--color-workspace-chrome) 48%,
+    color-mix(in srgb, var(--color-text-secondary) 14%, var(--color-workspace-chrome))
+  );
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-chat-panel[data-visible="true"] {
+    animation: sidebar-chat-reveal var(--duration-medium) ease-out;
+  }
+}
+
+@keyframes sidebar-chat-reveal {
+  from { clip-path: inset(0 100% 0 0); }
+  to { clip-path: inset(0); }
+}
+
+@supports ((backdrop-filter: blur(1.25rem)) or (-webkit-backdrop-filter: blur(1.25rem))) {
+  @media (prefers-reduced-transparency: no-preference) {
+    .mohasib-app {
+      --workspace-navigation-fill: var(--color-workspace-navigation-glass);
+    }
+
+    .mohasib-app :is(.app-topbar, .app-sidebar) {
+      -webkit-backdrop-filter: blur(theme('spacing.8')) saturate(145%) brightness(60%);
+      backdrop-filter: blur(theme('spacing.8')) saturate(145%) brightness(60%);
+      box-shadow: inset 0 calc(-1 * theme('borderWidth.DEFAULT')) 0 var(--color-workspace-navigation-rim) !important;
+    }
+
+    .mohasib-app .app-topbar {
+      background-image:
+        radial-gradient(ellipse at 82% 0%, var(--color-workspace-navigation-sheen), transparent 56%),
+        linear-gradient(112deg, var(--color-workspace-navigation-rim), transparent 42%, var(--color-workspace-navigation-shade));
+    }
+
+    .mohasib-app .app-sidebar {
+      background-image:
+        radial-gradient(ellipse at left top, var(--color-workspace-navigation-rim), transparent 48%),
+        linear-gradient(155deg, var(--color-workspace-navigation-rim), transparent 36%, var(--color-workspace-navigation-shade));
+    }
+  }
+}
+
+.sidebar-chat-logo {
+  background-color: var(--color-chat-launcher-icon);
+  mask: url('/images/claude-chat-launcher.png') center / contain no-repeat;
+}
+
+.mohasib-app .app-topbar {
+  --color-topbar-field-border: color-mix(in srgb, var(--color-topbar-field-text) 20%, transparent);
+  --color-topbar-field-highlight: color-mix(in srgb, var(--color-topbar-field-text) 14%, transparent);
+  --color-company-trigger-name: var(--color-topbar-field-text);
+  inset-block-start: 0;
+  inset-inline: 0;
+  block-size: var(--workspace-topbar-height);
+  transition: left 200ms;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .mohasib-app .app-topbar {
+    transition: none;
+  }
+}
+
+.mohasib-app .app-sidebar {
+  --sidebar-wordmark: var(--color-on-workspace-navigation);
+  --sidebar-logo: var(--color-workspace-navigation-logo);
+  inset-block-start: 0;
+  inset-inline-start: 0;
+  box-shadow: none;
+  max-height: calc(100dvh - 72px);
+}
+
+.app-sidebar-glass {
+  display: none;
+}
+
+.app-sidebar .sidebar-brand-mark {
+  width: theme('spacing.sidebar-logo');
+  height: theme('spacing.sidebar-logo');
+}
+
+.app-sidebar :is(.sidebar-nav-item, .erp-module-button) {
+  color: var(--color-on-workspace-navigation);
+}
+
+.app-sidebar .sidebar-nav-item--locked {
+  color: color-mix(in srgb, var(--color-on-workspace-navigation) 98%, var(--color-workspace-navigation));
+}
+
+.app-sidebar .sidebar-nav-item--active {
+  font-weight: 600;
+}
+
+.app-sidebar :is(.sidebar-nav-item:is(:hover, .sidebar-nav-item--active), .erp-module-button:is(:hover, [aria-pressed="true"])) {
+  background-color: var(--workspace-navigation-hover);
+}
+
+.app-sidebar :is(.sidebar-nav-item, .erp-module-button) svg {
+  color: inherit;
+}
+
+.sidebar-icon-solid {
+  display: none;
+}
+
+.app-sidebar :is(.sidebar-nav-item:hover, .sidebar-nav-item--active, .erp-module-button:hover, .erp-module-button[aria-pressed="true"]) .sidebar-icon-outline {
+  display: none;
+}
+
+.app-sidebar :is(.sidebar-nav-item:hover, .sidebar-nav-item--active, .erp-module-button:hover, .erp-module-button[aria-pressed="true"]) .sidebar-icon-solid {
+  display: block;
+}
+
+.mohasib-app .sidebar-toggle {
+  background-color: transparent;
+  color: var(--theme-muted, #595959);
+}
+
+.mohasib-app .sidebar-toggle:hover {
+  color: var(--theme-text, #08151E);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .sidebar-nav-item > svg:first-child {
+    transition: transform 110ms ease-out;
+  }
+
+  .sidebar-nav-item:focus-visible > svg:first-child {
+    transform: scale(1.4);
+  }
+
+  @media (hover: hover) {
+    .sidebar-nav-item:hover > svg:first-child {
+      transform: scale(1.4);
+    }
+  }
+}
+
+.mohasib-app .page-title-icon {
+  width: 38px;
+  height: 38px;
+  flex: 0 0 38px;
+  border: 1px solid rgba(17, 22, 33, 0.10);
   border-radius: 8px !important;
-  content: "";
+  background: #F4F3EE;
+  color: var(--color-button-primary);
 }
 
-.sidebar-nav-item--active::before {
-  background: transparent;
+.mohasib-app .archive-preview-card {
+  border-radius: 16px !important;
 }
 
-.sidebar-nav-item:not(.sidebar-nav-item--active):is(:hover, :focus-visible)::before {
-  background: rgba(255, 255, 255, 0.05);
-}
-
-[data-sidebar-theme="cream"] .sidebar-nav-item:not(.sidebar-nav-item--active):is(:hover, :focus-visible)::before {
-  background: rgba(0, 0, 0, 0.04);
-}
-
-[data-sidebar-theme="cream"] .app-content-frame {
-  background: #FFFFFF;
+/* Crisp, squared icon geometry better matches the finance workspace. */
+.app-sidebar svg,
+.app-topbar svg:not(.app-topbar-search-icon) {
+  stroke-linecap: square;
+  stroke-linejoin: miter;
+  shape-rendering: geometricPrecision;
 }
 
 @media (min-width: 768px) {
+  .mohasib-app .app-topbar {
+    inset-inline-start: var(--workspace-inset);
+  }
+
+  /* Fill the rounded inner join in browsers without a shape clip path. */
+  .mohasib-app .app-topbar::after {
+    --corner-edge-feather: calc(theme('borderWidth.DEFAULT') / 2);
+    content: "";
+    position: absolute;
+    inset-inline-start: 0;
+    inset-block-start: 100%;
+    width: var(--workspace-navigation-radius);
+    height: var(--workspace-navigation-radius);
+    background: radial-gradient(
+      circle var(--workspace-navigation-radius) at right bottom,
+      transparent calc(var(--workspace-navigation-radius) - var(--corner-edge-feather)),
+      var(--workspace-navigation-fill) calc(var(--workspace-navigation-radius) + var(--corner-edge-feather))
+    );
+    pointer-events: none;
+  }
+
+  @supports (clip-path: shape(from 0 0, hline to 100%, vline to 100%, close)) {
+    .mohasib-app:has(.app-sidebar):has(.app-topbar) :is(.app-sidebar, .app-topbar) {
+      background: none;
+      box-shadow: none !important;
+      -webkit-backdrop-filter: none;
+      backdrop-filter: none;
+      transition-timing-function: ease;
+    }
+
+    .mohasib-app:has(.app-sidebar):has(.app-topbar) .app-topbar::after {
+      content: none;
+    }
+
+    .mohasib-app:has(.app-topbar) .app-sidebar {
+      --l-bar-radius: var(--workspace-navigation-radius);
+      --l-bar-border-width: theme('borderWidth.DEFAULT');
+      /* Swap the radii at the concave join so the border centerlines match. */
+      --l-bar-border-radius: calc(var(--l-bar-radius) - var(--l-bar-border-width));
+      --l-bar-outline:
+        from 0 0,
+        hline to 100%,
+        vline to var(--workspace-topbar-height),
+        hline to calc(var(--sidebar-width) + var(--l-bar-border-radius)),
+        arc to var(--sidebar-width) calc(var(--workspace-topbar-height) + var(--l-bar-border-radius)) of var(--l-bar-border-radius) ccw,
+        vline to calc(100% - var(--l-bar-radius)),
+        arc to calc(var(--sidebar-width) - var(--l-bar-radius)) 100% of var(--l-bar-radius) cw,
+        hline to 0,
+        close;
+    }
+
+    .mohasib-app:has(.app-topbar) .app-sidebar::before,
+    .mohasib-app:has(.app-topbar) .app-sidebar::after {
+      content: "";
+      position: absolute;
+      inset-block: 0;
+      inset-inline-start: 0;
+      inline-size: 100vw;
+      z-index: -1;
+      pointer-events: none;
+      transition: clip-path 200ms;
+    }
+
+    .mohasib-app:has(.app-topbar) .app-sidebar::before {
+      background-color: var(--workspace-navigation-fill);
+      clip-path: shape(var(--l-bar-outline));
+    }
+
+    .mohasib-app:has(.app-topbar) .app-sidebar::after {
+      /* Share the viewport edges so only the content-facing contour has a border. */
+      --l-bar-border-bottom: calc(100% - var(--l-bar-border-width));
+      --l-bar-border-topbar: calc(var(--workspace-topbar-height) - var(--l-bar-border-width));
+      --l-bar-border-sidebar: calc(var(--sidebar-width) - var(--l-bar-border-width));
+      background-color: var(--color-workspace-navigation-border);
+      clip-path: shape(
+        evenodd var(--l-bar-outline),
+        move to 0 0,
+        hline to 100%,
+        vline to var(--l-bar-border-topbar),
+        hline to calc(var(--sidebar-width) + var(--l-bar-border-radius)),
+        arc to var(--l-bar-border-sidebar) calc(var(--workspace-topbar-height) + var(--l-bar-border-radius)) of var(--l-bar-radius) ccw,
+        vline to calc(100% - var(--l-bar-radius)),
+        arc to calc(var(--sidebar-width) - var(--l-bar-radius)) var(--l-bar-border-bottom) of var(--l-bar-border-radius) cw,
+        hline to 0,
+        close
+      );
+    }
+
+    @supports ((backdrop-filter: blur(1rem)) or (-webkit-backdrop-filter: blur(1rem))) {
+      @media (prefers-reduced-transparency: no-preference) {
+        .mohasib-app:has(.app-topbar) .app-sidebar::before {
+          background:
+            radial-gradient(ellipse at 82% 0%, var(--color-workspace-navigation-sheen), transparent 56%),
+            linear-gradient(155deg, var(--color-workspace-navigation-rim), transparent 36%, var(--color-workspace-navigation-shade)),
+            var(--workspace-navigation-fill);
+          -webkit-backdrop-filter: blur(theme('spacing.8')) saturate(145%) brightness(60%);
+          backdrop-filter: blur(theme('spacing.8')) saturate(145%) brightness(60%);
+        }
+      }
+    }
+
+    @media (prefers-reduced-motion: reduce) {
+      .mohasib-app:has(.app-topbar) .app-sidebar,
+      .mohasib-app:has(.app-topbar) .app-sidebar::before,
+      .mohasib-app:has(.app-topbar) .app-sidebar::after {
+        transition: none;
+      }
+    }
+  }
+
+  .mohasib-app {
+    --sidebar-width: 210px;
+    --workspace-inset: var(--sidebar-width);
+    --workspace-content-inset: var(--workspace-inset);
+  }
+
+  .mohasib-app[data-sidebar-collapsed="true"] {
+    --sidebar-width: 56px;
+  }
+
+  .mohasib-app[data-erp-navigation] {
+    --sidebar-width: 3.5rem;
+  }
+
+  .mohasib-app[data-erp-navigation="expanded"] {
+    --workspace-content-inset: 16rem;
+  }
+
+  .workspace-page-content {
+    padding-top: var(--workspace-page-padding-top);
+  }
+
+  .mohasib-app[data-erp-navigation] .workspace-page-content {
+    --workspace-surface-inset: theme('spacing.4');
+    margin-inline-start: var(--workspace-surface-inset);
+    margin-inline-end: theme('spacing.workspace-gutter');
+    margin-block: var(--workspace-surface-inset);
+    padding-inline: var(--workspace-surface-inset) 0;
+    padding-block-start: calc(var(--workspace-page-padding-top) - var(--workspace-surface-inset));
+    background-color: transparent;
+  }
+
+  .mohasib-app[data-erp-navigation="expanded"] .workspace-page-content {
+    border-inline-start: theme('borderWidth.DEFAULT') solid var(--color-border);
+    padding-inline-start: theme('spacing.6');
+  }
+
+  .workspace-module-sections {
+    top: var(--workspace-page-padding-top);
+    left: var(--workspace-inset);
+  }
+
+  .workspace-module-sections[data-topbar-visible] {
+    top: calc(var(--workspace-topbar-space) + var(--workspace-page-padding-top));
+  }
+
+  .workspace-module-sections :is(.astryx-heading, .astryx-text) {
+    font-size: calc((theme('fontSize.xs') + theme('fontSize.sm')) / 2);
+  }
+
   .app-content-frame {
-    padding: 0 14px 14px 0;
+    padding: 0;
   }
 
   .app-content-surface {
-    border: 1px solid rgba(255, 255, 255, 0.10);
-    border-radius: 6px !important;
+    border: 0;
+    border-radius: 0 !important;
     box-shadow: none;
   }
 
-  [data-sidebar-theme="cream"] .app-content-surface {
-    border-color: rgba(13, 21, 38, 0.08);
-    box-shadow: none;
-  }
 }
 
-/* Keep the fixed application header in sync with the Sombre appearance. */
-.app-topbar--dark #app-global-search {
-  border-color: rgba(255, 255, 255, 0.08) !important;
-  background: #1B202B !important;
-  color: #F4F5F7 !important;
-}
-
-.app-topbar--dark #app-global-search::placeholder {
-  color: #C8CDD5;
-}
-
-.app-topbar--dark #app-global-search + span {
-  border-color: rgba(255, 255, 255, 0.12) !important;
-  background: #202632 !important;
-  color: #D9DDE4 !important;
-}
-
-.app-topbar--dark .app-topbar-search-icon {
-  color: #D9DDE4 !important;
-}
-
-.app-topbar--dark > div > a,
-.app-topbar--dark > div > button,
-.app-topbar--dark > div > div > button {
-  border-color: transparent !important;
-  background: transparent !important;
-  color: #E2E5EA !important;
-}
-
-.app-topbar--dark > div > a:hover,
-.app-topbar--dark > div > button:hover,
-.app-topbar--dark > div > div > button:hover {
-  border-color: rgba(255, 255, 255, 0.10) !important;
-  background: #1B202B !important;
-  color: #FFFFFF !important;
-}
-
-.app-topbar--dark > div:last-child > div {
-  border-color: rgba(255, 255, 255, 0.10) !important;
-}
-
-.app-topbar--dark .app-topbar-workspace,
-.app-topbar--dark .app-topbar-period {
-  border-color: rgba(255, 255, 255, 0.08) !important;
-  background: #1B202B !important;
+.mohasib-app .app-content-surface--tabbed {
+  background: #111621;
 }
 
 @media (min-width: 1024px) {
@@ -322,7 +954,7 @@
 
 .mohasib-side-card {
   border-left: 1px solid #D5D4CE;
-  background: #FAFAF6;
+  background: #FFFFFF;
   box-shadow: none;
 }
 
@@ -333,7 +965,7 @@
     box-shadow: none;
   }
 
-  [data-sidebar-theme="cream"] .mohasib-side-card {
+  .mohasib-side-card {
     border-color: rgba(13, 21, 38, 0.08);
     box-shadow: none;
   }
@@ -403,7 +1035,7 @@
 @layer components {
   /* Buttons */
   .btn { @apply inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg text-[12.5px] font-medium cursor-pointer border-none transition-all duration-100 whitespace-nowrap font-sans; }
-  .btn-gold { @apply bg-[#C8924A] text-white hover:bg-[#B8823A]; }
+  .btn-gold { @apply bg-gold text-white hover:bg-gold-dark; }
   .btn-gold:not(.btn-sm) { @apply bg-[#0D1526] hover:bg-[#1a2744]; }
   .btn-outline { @apply bg-[#F1F2F3] px-3.5 py-2 text-[12px] font-medium text-[#4B5563] border border-[#D7DADF] shadow-[0_1px_2px_rgba(13,21,38,0.05)] hover:bg-[#E5E7EB] hover:border-[#C7CBD1] hover:text-[#374151]; }
   .btn-sm { @apply px-2.5 py-1 text-[11.5px]; }
@@ -437,7 +1069,7 @@
     color: #0D1526;
   }
   .public-site h1 {
-    font-family: var(--font-inter), sans-serif;
+    font-family: var(--font-jakarta), sans-serif;
   }
   .public-page-hero {
     border-bottom: 1px solid #E3DCDD;
@@ -727,15 +1359,18 @@
 
   /* Quick action card */
   .qa-card {
-    @apply bg-[#F4E9CD] border border-[rgba(0,0,0,0.07)] rounded-xl p-4 cursor-pointer
+    @apply border rounded-xl p-4 cursor-pointer
            transition-all duration-150 flex flex-row items-center gap-3 relative overflow-hidden;
+    background: var(--action-background);
+    border-color: var(--action-border);
     border-radius: 8px !important;
     text-decoration: none;
     user-select: none;
     box-shadow: 0 1px 2px rgba(0,0,0,0.04);
   }
   .qa-card:hover {
-    @apply border-[#C8924A] bg-white -translate-y-0.5;
+    @apply bg-white -translate-y-0.5;
+    border-color: var(--action-hover-border);
     box-shadow: 0 4px 16px rgba(200,146,74,0.14);
   }
   .qa-card:active {
@@ -750,7 +1385,7 @@
 
   /* Client card */
   .client-card { @apply bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-4 cursor-pointer transition-all duration-150; box-shadow: 0 1px 3px rgba(0,0,0,0.06); }
-  .client-card:hover { @apply border-[#C8924A] shadow-[0_2px_8px_rgba(200,146,74,0.1)]; }
+  .client-card:hover { @apply border-gold; box-shadow: 0 2px 8px rgb(var(--color-brand-accent-rgb) / 0.1); }
 
   /* Totals box */
   .totals-box { @apply bg-[#F0EDE5] rounded-xl p-3.5 mt-3; }
@@ -758,11 +1393,11 @@
   .total-row.grand { @apply font-bold text-sm border-t border-[rgba(0,0,0,0.08)] mt-1.5 pt-2 text-[#1A1A2E]; }
 
   .sug-chip { @apply text-[11px] px-2.5 py-1 rounded-full bg-[#F0EDE5] border border-[rgba(0,0,0,0.08)] cursor-pointer text-[#6B7280] transition-all font-sans; }
-  .sug-chip:hover { @apply border-[#C8924A] text-[#C8924A] bg-white; }
+  .sug-chip:hover { @apply border-gold text-gold bg-white; }
 
   /* Semantic feedback states */
   .loading-state {
-    @apply flex min-h-24 items-center justify-center gap-2 border border-dashed border-black/10 bg-[#FAFAF6] px-5 py-8 text-center text-[12px] text-[#6B7280];
+    @apply flex min-h-24 items-center justify-center gap-2 border border-dashed border-black/10 bg-[#FFFFFF] px-5 py-8 text-center text-[12px] text-[#6B7280];
   }
   .loading-state::before {
     content: "";
@@ -774,7 +1409,7 @@
     animation: ui-spin 0.75s linear infinite;
   }
   .empty-state {
-    @apply flex min-h-28 flex-col items-center justify-center border border-dashed border-black/10 bg-[#FAFAF6] px-6 py-8 text-center text-[12.5px] leading-5 text-[#6B7280];
+    @apply flex min-h-28 flex-col items-center justify-center border border-dashed border-black/10 bg-[#FFFFFF] px-6 py-8 text-center text-[12.5px] leading-5 text-[#6B7280];
   }
   .empty-state::before {
     content: "";
@@ -896,13 +1531,26 @@
 
 .mohasib-app th {
   padding: 10px 14px;
-  background: #F4F3ED;
-  color: #525866;
-  font-weight: 700;
+  background: #F3F4F6;
+  color: #1A1A2E;
+  font-weight: 500;
 }
 
 .mohasib-app td {
-  padding: 11px 14px;
+  height: 37px;
+  padding: 8px 14px;
+}
+
+.mohasib-app tbody {
+  color: #525866;
+}
+
+.mohasib-app .table-selection-cell {
+  width: 32px;
+  min-width: 32px;
+  max-width: 32px;
+  padding-right: 8px;
+  padding-left: 8px;
 }
 
 .mohasib-app :is(.numeric, .amount, [data-numeric="true"]) {
@@ -932,9 +1580,8 @@
   outline-offset: 2px;
 }
 
-.mohasib-app #app-global-search:focus-visible {
-  outline: none;
-  outline-offset: 0;
+.app-topbar .app-search-field:has(input:focus-visible) {
+  outline: solid var(--gold);
 }
 
 .mohasib-app :is(button, .btn):disabled {
@@ -1000,10 +1647,10 @@
 
 /* Table base */
 table { width: 100%; border-collapse: collapse; }
-th { text-align: left; font-size: 10.5px; font-weight: 700; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; padding: 9px 14px; background: var(--cream); border-bottom: 1px solid var(--border); }
+th { text-align: left; font-size: 11px; font-weight: 500; color: var(--muted); text-transform: uppercase; letter-spacing: 0.5px; padding: 9px 14px; background: var(--cream); border-bottom: 1px solid var(--border); }
 td { padding: 10px 14px; font-size: 12.5px; border-bottom: 1px solid var(--border); color: #1A1A2E; }
 tr:last-child td { border-bottom: none; }
-tr:hover td { background: #FAFAF6; }
+tr:hover td { background: #FFFFFF; }
 
 /* Typing dots */
 @keyframes bounce-dot { 0%, 60%, 100% { transform: translateY(0); } 30% { transform: translateY(-4px); } }
@@ -1059,8 +1706,351 @@ input[type="range"]::-moz-range-thumb {
   box-shadow: none !important;
 }
 
-/* Top-bar dropdown panels retain the soft, raised shape used by app menus. */
-.app-topbar-dropdown {
-  border-radius: 8px !important;
-  box-shadow: 0 12px 30px rgba(13, 21, 38, 0.14) !important;
+/* Default to an opaque surface for top-bar popovers. */
+.mohasib-app .app-topbar :is(.app-topbar-dropdown, .sidebar-account-popover) {
+  background-color: var(--color-topbar-control);
+}
+
+.mohasib-app .app-topbar .app-company-menu-trigger + .app-topbar-dropdown {
+  --color-company-menu-name: var(--color-topbar-field-text);
+  background-color: var(--color-topbar-field);
+  border: var(--topbar-control-border-width) solid var(--color-topbar-control-border);
+  color: var(--color-company-menu-name);
+}
+
+.app-topbar .app-company-menu-trigger + .app-topbar-dropdown > * {
+  border-color: var(--color-topbar-field-border);
+}
+
+.app-topbar .app-company-menu-trigger + .app-topbar-dropdown a:is(:hover, :focus-visible, [aria-current="page"]) {
+  background-color: var(--color-topbar-field-highlight);
+}
+
+.app-topbar :is(.app-topbar-dropdown, .sidebar-account-popover) {
+  border-radius: var(--radius-button) !important;
+}
+
+/* Explicit primary actions and legacy navy controls share the same treatment. */
+:is(button, a, [role="button"]):is(
+  .workspace-primary-action,
+  .btn-gold:not(.btn-sm),
+  .qa-card.primary,
+  [class~="bg-[#0D1526]"],
+  [class~="bg-[#0C1526]"],
+  [class~="bg-[#111621]"],
+  [class~="bg-[#1A1A2E]"],
+  [class~="bg-navy"],
+  [style*="background-color: rgb(13, 21, 38)"],
+  [style*="background: rgb(13, 21, 38)"]
+) {
+  background: var(--action-background) !important;
+  color: var(--action-foreground) !important;
+  border: 1px solid var(--action-border) !important;
+  border-radius: var(--radius-button) !important;
+  box-shadow: 0 1px 2px rgba(0, 0, 0, 0.04) !important;
+  transition: background-color 150ms, border-color 150ms, box-shadow 150ms, transform 150ms;
+}
+
+:is(button, a, [role="button"]):is(
+  .workspace-primary-action,
+  .btn-gold:not(.btn-sm),
+  .qa-card.primary,
+  [class~="bg-[#0D1526]"],
+  [class~="bg-[#0C1526]"],
+  [class~="bg-[#111621]"],
+  [class~="bg-[#1A1A2E]"],
+  [class~="bg-navy"],
+  [style*="background-color: rgb(13, 21, 38)"],
+  [style*="background: rgb(13, 21, 38)"]
+):not(:disabled):not([aria-disabled="true"]):hover {
+  background: white !important;
+  border-color: var(--action-hover-border) !important;
+  box-shadow: 0 4px 16px rgba(200, 146, 74, 0.14) !important;
+  transform: translateY(-2px);
+}
+
+:is(button, a, [role="button"]):is(
+  .workspace-primary-action, .btn-gold:not(.btn-sm), .qa-card.primary,
+  [class~="bg-[#0D1526]"], [class~="bg-[#0C1526]"],
+  [class~="bg-[#111621]"], [class~="bg-[#1A1A2E]"], [class~="bg-navy"],
+  [style*="background-color: rgb(13, 21, 38)"],
+  [style*="background: rgb(13, 21, 38)"]
+):active {
+  transform: translateY(0);
+}
+
+.mohasib-app :is(.workspace-action-filled, .workspace-action-outlined, .workspace-action-icon) {
+  min-height: var(--control-height-compact);
+  padding-block: 0;
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.mohasib-app :is(.workspace-action-filled, .workspace-action-outlined) {
+  inline-size: max-content;
+  max-inline-size: 100%;
+  padding-inline: theme('spacing[3.5]');
+  column-gap: theme('spacing[1.5]');
+}
+
+.mohasib-app .workspace-action-icon {
+  inline-size: var(--control-height-compact);
+  padding-inline: 0;
+}
+
+.mohasib-app .workspace-action-outlined {
+  border: 1px solid currentColor;
+  background-color: transparent;
+  color: var(--color-inbox-import);
+}
+
+html[data-theme="dark"] .mohasib-app .workspace-action-outlined {
+  color: var(--action-foreground);
+}
+
+.mohasib-app .workspace-action-outlined:not(:disabled, [aria-disabled="true"]):hover {
+  background-color: color-mix(in srgb, currentColor 8%, transparent);
+}
+
+/* The full-screen purchase review is portaled outside the app shell. */
+:is(.mohasib-app, .purchase-review-workspace) .workspace-action-filled {
+  border: 1px solid transparent;
+  background-color: var(--color-button-primary);
+  color: var(--color-button-on-primary);
+  transition: background-color 150ms ease;
+}
+
+:is(.mohasib-app, .purchase-review-workspace) .workspace-action-filled:not(:disabled, [aria-disabled="true"]):hover {
+  background-color: var(--color-button-primary-hover);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :is(button, a, [role="button"]) {
+    transition: none !important;
+    transform: none !important;
+  }
+}
+
+/* Match the email-import action on buttons; preserve navigation geometry. */
+.mohasib-app :is(
+  button,
+  .btn,
+  [role="button"],
+  input[type="button"],
+  input[type="submit"],
+  input[type="reset"]
+):not(.tab, .tabs > button, [role="tab"], .workspace-tab) {
+  border-radius: var(--workspace-button-radius, var(--radius-button)) !important;
+}
+
+.mohasib-app .app-topbar .ui-circle.workspace-primary-action {
+  border: 0 !important;
+  box-shadow: none !important;
+  transition: none !important;
+}
+
+.mohasib-app .app-topbar .ui-circle.workspace-primary-action:is(:hover, :focus-visible, :active) {
+  background: #3C6E71 !important;
+  background-color: #3C6E71 !important;
+  color: #FFFFFF !important;
+  border: 0 !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+.mohasib-app .assistant-add-button {
+  --workspace-button-radius: 50%;
+  background: var(--gold) !important;
+  color: #FFFFFF !important;
+  border: 0 !important;
+}
+
+/* A single page and one menu keep phone navigation focused. */
+.mobile-navigation-dialog {
+  margin: auto;
+  width: calc(100vw - 24px);
+  max-width: 440px;
+  max-height: calc(100dvh - 32px - env(safe-area-inset-bottom));
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 0;
+  border-radius: 20px;
+  padding: 0;
+  background: white;
+  color: #18202F;
+}
+.mobile-navigation-dialog::backdrop { background: rgba(13, 21, 38, 0.55); }
+
+.invoice-date-input {
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+.invoice-date-input::-webkit-calendar-picker-indicator {
+  display: none;
+  -webkit-appearance: none;
+}
+
+/* Search fields use app-owned clear buttons; hide browser-native controls. */
+input[type="search"]::-webkit-search-cancel-button,
+input[type="search"]::-webkit-search-decoration,
+input[type="search"]::-webkit-search-results-button,
+input[type="search"]::-webkit-search-results-decoration {
+  display: none;
+  appearance: none;
+  -webkit-appearance: none;
+}
+
+input[type="search"]::-ms-clear,
+input[type="search"]::-ms-reveal {
+  display: none;
+  width: 0;
+  height: 0;
+}
+
+@media (max-width: 767px) {
+  .mohasib-app .workspace-tab-bar { display: none; }
+  .mohasib-app, .mohasib-main-column { height: 100dvh; }
+  .mobile-navigation { flex-shrink: 0; }
+  .mohasib-app .app-content-surface--tabbed { border-radius: 0; }
+}
+
+.home-monitor::after {
+  mask-image: radial-gradient(ellipse 13% 20% at 50% 0%, transparent 98%, black);
+}
+
+/* Shared action variants follow the two import buttons on Achats. */
+.home-workspace-actions {
+  --color-button-secondary: var(--color-button-on-primary);
+  --color-button-secondary-hover: color-mix(in srgb, var(--color-button-secondary) 8%, transparent);
+}
+
+.home-workspace-actions .astryx-button[data-variant="primary"] {
+  --color-button-primary: color-mix(in srgb, rgb(var(--color-brand-accent-rgb)) 85%, black);
+  --color-button-primary-hover: color-mix(in srgb, var(--color-button-primary) 90%, black);
+}
+
+html:root[data-astryx-theme="mohasib"] :is(.mohasib-app, .admin-workspace, .purchase-review-workspace, .home-workspace-actions) :is(
+  .workspace-action-filled,
+  .workspace-primary-action,
+  .btn-gold,
+  .qa-card.primary,
+  .astryx-button[data-variant="primary"],
+  button[class~="bg-[#0D1526]"],
+  a[class~="bg-[#0D1526]"],
+  button[class~="bg-[#0C1526]"],
+  a[class~="bg-[#0C1526]"],
+  button[class~="bg-[#111621]"],
+  a[class~="bg-[#111621]"],
+  button[class~="bg-[#1A1A2E]"],
+  a[class~="bg-[#1A1A2E]"],
+  button.bg-navy,
+  a.bg-navy,
+  button.bg-gold,
+  a.bg-gold,
+  button[class~="bg-[#C8924A]"],
+  a[class~="bg-[#C8924A]"],
+  button[style*="background-color: rgb(13, 21, 38)"],
+  a[style*="background-color: rgb(13, 21, 38)"],
+  button[style*="background: rgb(13, 21, 38)"],
+  a[style*="background: rgb(13, 21, 38)"],
+  .workspace-action-outlined,
+  .btn-outline,
+  .astryx-button[data-variant="secondary"]
+) {
+  min-height: var(--control-height-compact);
+  padding-block: 0;
+  padding-inline: theme('spacing[3.5]');
+  column-gap: theme('spacing[1.5]');
+  font-size: theme('fontSize.xs');
+  font-weight: 500;
+  border-radius: var(--radius-control) !important;
+  box-shadow: none !important;
+  transform: none !important;
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+html:root[data-astryx-theme="mohasib"] :is(.mohasib-app, .admin-workspace, .purchase-review-workspace, .home-workspace-actions) :is(
+  .workspace-action-filled,
+  .workspace-primary-action,
+  .btn-gold,
+  .qa-card.primary,
+  .astryx-button[data-variant="primary"],
+  button[class~="bg-[#0D1526]"],
+  a[class~="bg-[#0D1526]"],
+  button[class~="bg-[#0C1526]"],
+  a[class~="bg-[#0C1526]"],
+  button[class~="bg-[#111621]"],
+  a[class~="bg-[#111621]"],
+  button[class~="bg-[#1A1A2E]"],
+  a[class~="bg-[#1A1A2E]"],
+  button.bg-navy,
+  a.bg-navy,
+  button.bg-gold,
+  a.bg-gold,
+  button[class~="bg-[#C8924A]"],
+  a[class~="bg-[#C8924A]"],
+  button[style*="background-color: rgb(13, 21, 38)"],
+  a[style*="background-color: rgb(13, 21, 38)"],
+  button[style*="background: rgb(13, 21, 38)"],
+  a[style*="background: rgb(13, 21, 38)"]
+) {
+  background: var(--color-button-primary) !important;
+  color: var(--color-button-on-primary) !important;
+  border: 1px solid transparent !important;
+}
+
+html:root[data-astryx-theme="mohasib"] :is(.mohasib-app, .admin-workspace, .purchase-review-workspace, .home-workspace-actions) :is(
+  .workspace-action-filled,
+  .workspace-primary-action,
+  .btn-gold,
+  .qa-card.primary,
+  .astryx-button[data-variant="primary"],
+  button[class~="bg-[#0D1526]"],
+  a[class~="bg-[#0D1526]"],
+  button[class~="bg-[#0C1526]"],
+  a[class~="bg-[#0C1526]"],
+  button[class~="bg-[#111621]"],
+  a[class~="bg-[#111621]"],
+  button[class~="bg-[#1A1A2E]"],
+  a[class~="bg-[#1A1A2E]"],
+  button.bg-navy,
+  a.bg-navy,
+  button.bg-gold,
+  a.bg-gold,
+  button[class~="bg-[#C8924A]"],
+  a[class~="bg-[#C8924A]"],
+  button[style*="background-color: rgb(13, 21, 38)"],
+  a[style*="background-color: rgb(13, 21, 38)"],
+  button[style*="background: rgb(13, 21, 38)"],
+  a[style*="background: rgb(13, 21, 38)"]
+):not(:disabled, [aria-disabled="true"]):hover {
+  background: var(--color-button-primary-hover) !important;
+  border-color: transparent !important;
+  box-shadow: none !important;
+  transform: none !important;
+}
+
+html:root[data-astryx-theme="mohasib"] :is(.mohasib-app, .admin-workspace, .purchase-review-workspace, .home-workspace-actions) :is(
+  .workspace-action-outlined,
+  .btn-outline,
+  .astryx-button[data-variant="secondary"]
+):not(.workspace-action-filled, .workspace-primary-action, .btn-gold) {
+  background: transparent !important;
+  color: var(--color-button-secondary) !important;
+  border: 1px solid currentColor !important;
+}
+
+html:root[data-astryx-theme="mohasib"] :is(.mohasib-app, .admin-workspace, .purchase-review-workspace, .home-workspace-actions) :is(
+  .workspace-action-outlined,
+  .btn-outline,
+  .astryx-button[data-variant="secondary"]
+):not(.workspace-action-filled, .workspace-primary-action, .btn-gold):not(:disabled, [aria-disabled="true"]):hover {
+  background: var(--color-button-secondary-hover) !important;
+  border-color: currentColor !important;
+  color: var(--color-button-secondary) !important;
+}
+
+html:root[data-astryx-theme="mohasib"] :is(.mohasib-app, .admin-workspace, .purchase-review-workspace) .workspace-action-icon {
+  padding-inline: 0;
 }

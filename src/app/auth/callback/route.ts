@@ -5,11 +5,13 @@ import { logAudit } from "@/lib/audit";
 import { getRequestMeta } from "@/lib/request-meta";
 import { getAccountApprovalStatus } from "@/lib/account-approval";
 import { resolveClientPortalRedirect } from "@/lib/team";
+import { signupPackage } from "@/lib/signup-plans";
+import { needsSocialOnboarding, safeAuthNext } from "@/lib/social-auth";
 
 export async function GET(request: Request) {
   const { searchParams, origin } = new URL(request.url);
   const code = searchParams.get("code");
-  const next = searchParams.get("next") ?? "/factures";
+  const next = safeAuthNext(searchParams.get("next"));
 
   if (code) {
     const supabase = await createClient();
@@ -17,6 +19,16 @@ export async function GET(request: Request) {
 
     if (!error) {
       const { data: { user } } = await supabase.auth.getUser();
+      if (!user) return NextResponse.redirect(`${origin}/auth/erreur`);
+      if (needsSocialOnboarding(user)) {
+        const destination = new URL("/auth/complete", origin);
+        destination.searchParams.set("user_type", searchParams.get("user_type") === "fiduciaire" ? "fiduciaire" : "entrepreneur");
+        destination.searchParams.set("mode", searchParams.get("mode") === "invoicing" ? "invoicing" : "full");
+        const chosen = signupPackage(searchParams.get("plan"));
+        if (chosen) destination.searchParams.set("plan", chosen);
+        if (searchParams.get("billing") === "yearly" || searchParams.get("billing") === "monthly") destination.searchParams.set("billing", searchParams.get("billing")!);
+        return NextResponse.redirect(destination);
+      }
       if (user && !user.user_metadata?.invitation_token) {
         const approvalStatus = await getAccountApprovalStatus(user.id);
         if (approvalStatus === "pending" || approvalStatus === "rejected") {

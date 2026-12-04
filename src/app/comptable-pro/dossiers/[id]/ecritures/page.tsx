@@ -4,9 +4,10 @@ import Link from "next/link";
 import { notFound, redirect } from "next/navigation";
 import { createClient } from "@/lib/supabase/server";
 import { resolveAccountOwnerId } from "@/lib/account-owner";
-import { Download, LayoutTemplate } from "lucide-react";
+import { Download } from "lucide-react";
 import EcrituresFilters, { type JournalFilter } from "@/components/EcrituresFilters";
 import EcrituresTable, { type EcritureRow } from "@/components/EcrituresTable";
+import { NAVIGATION_ICONS } from "@/lib/navigation-icons";
 import { formatDateInTimeZone } from "@/lib/dashboard-deadlines";
 import { ledgerMonthWindow, type PilotFinancialReport } from "@/lib/pilot-financial-report";
 import { resolveTeamContext } from "@/lib/team";
@@ -72,8 +73,8 @@ export default async function DossierEcrituresPage({
   return (
     <div>
       <div className="flex items-center gap-2.5 mb-3">
-        <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: "rgba(200,146,74,0.12)" }}>
-          <LayoutTemplate size={18} className="text-[#C8924A]" />
+        <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0" style={{ background: "rgb(var(--color-brand-accent-rgb) / 0.12)" }}>
+          <NAVIGATION_ICONS.entries size={18} className="text-workspace-accent" />
         </div>
         <div>
           <h1 className="text-[18px] font-bold text-[#1A1A2E] leading-none">Écritures</h1>
@@ -97,7 +98,7 @@ export default async function DossierEcrituresPage({
             {JOURNAL_LABELS[journal]}
             <span className="ml-2 text-[11px] text-[#9CA3AF] font-normal capitalize">{periodLabel}</span>
           </span>
-          <Link href={`${base}/exports`} className="flex items-center gap-1 text-[12px] font-semibold text-[#C8924A] hover:underline">
+          <Link href={`${base}/exports`} className="flex items-center gap-1 text-[12px] font-semibold text-gold hover:underline">
             <Download size={12} /> Exporter
           </Link>
         </div>

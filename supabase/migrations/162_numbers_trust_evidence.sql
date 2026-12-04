@@ -74,10 +74,18 @@ as $$
     join public.customer_refunds a on a.invoice_id=i.id
     where a.refund_date>=s.cutoff and a.refund_date<s.until_day
   ), supplier_credits as (
-    select a.id,a.linked_receipt_id,a.date,a.total from scope s cross join purchases r
+    select a.id,a.linked_receipt_id,credit.date,credit.total from scope s cross join purchases r
     join public.avoirs_fournisseurs a on a.linked_receipt_id=r.id
-    where a.user_id=s.user_id and a.dossier_id is not distinct from p_dossier and a.statut='comptabilise'
-      and a.date>=s.cutoff and a.date<s.until_day
+    -- Older installations use date_avoir, montant_ttc and is_booked.
+    cross join lateral (select to_jsonb(a) as fields) note
+    cross join lateral (
+      select coalesce(note.fields->>'date',note.fields->>'date_avoir')::date as date,
+        coalesce(note.fields->>'total',note.fields->>'montant_ttc')::numeric as total,
+        case when note.fields ? 'statut' then note.fields->>'statut'='comptabilise'
+          else note.fields->'is_booked'='true'::jsonb end as booked
+    ) credit
+    where a.user_id=s.user_id and a.dossier_id is not distinct from p_dossier and credit.booked
+      and credit.date>=s.cutoff and credit.date<s.until_day
   ), counts as (
     select (select count(*) from documents)+(select count(*) from entries)+(select count(*) from purchases)
       +(select count(*) from payments)+(select count(*) from movements)+(select count(*) from statements)

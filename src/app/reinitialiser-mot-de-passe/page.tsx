@@ -96,7 +96,7 @@ export default function ResetPasswordPage() {
     router.refresh();
   }
 
-  return <main className="flex min-h-screen items-center justify-center bg-[#FAFAF6] p-8">
+  return <main className="flex min-h-screen items-center justify-center bg-[#FFFFFF] p-8">
     <div className="w-full max-w-sm">
       <Image src="/logo2.png" alt="Mohasib" width={140} height={42} className="mb-8 h-auto object-contain" />
       <h1 className="text-2xl font-bold text-[#0D1526]">Nouveau mot de passe</h1>

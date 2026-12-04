@@ -4,6 +4,7 @@ import { createClient } from "@/lib/supabase/server";
 
 export async function GET(request: Request) {
   const url = new URL(request.url);
+  const purpose = url.searchParams.get("purpose") === "send" || url.searchParams.get("send") === "1" ? "send" : "receive";
   const dossierId = url.searchParams.get("dossierId") || undefined;
   const errorPath = dossierId ? dossierSettingsPath(dossierId) : undefined;
 
@@ -29,12 +30,13 @@ export async function GET(request: Request) {
   authUrl.searchParams.set("redirect_uri", config.redirectUri);
   authUrl.searchParams.set("response_type", "code");
   authUrl.searchParams.set("response_mode", "query");
-  authUrl.searchParams.set("scope", "offline_access User.Read Mail.Read");
-  const state = createOAuthState("outlook", userId, dossierId);
+  authUrl.searchParams.set("scope", `offline_access User.Read ${purpose === "send" ? "Mail.Send" : "Mail.Read"}`);
+  authUrl.searchParams.set("prompt", "select_account");
+  const state = createOAuthState("outlook", userId, dossierId, purpose);
   authUrl.searchParams.set("state", state);
 
   const response = NextResponse.redirect(authUrl);
-  response.cookies.set(oauthStateCookieName("outlook"), state, {
+  response.cookies.set(oauthStateCookieName("outlook", purpose), state, {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",
     sameSite: "lax",

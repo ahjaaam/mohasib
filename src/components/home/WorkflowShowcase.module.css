@@ -134,7 +134,7 @@
   min-width: 0;
   padding: 11px 12px;
   color: #0d1526;
-  font-family: Inter, sans-serif;
+  font-family: "Plus Jakarta Sans", sans-serif;
   font-size: 10.5px;
 }
 
@@ -185,7 +185,7 @@
   background: color-mix(in srgb, var(--card-accent-soft) 76%, white);
   box-shadow: 0 12px 26px rgba(26, 31, 45, 0.12);
   color: #0d1526;
-  font-family: Inter, sans-serif;
+  font-family: "Plus Jakarta Sans", sans-serif;
   font-size: 10.5px;
 }
 
@@ -216,7 +216,7 @@
   background: rgba(255, 255, 255, 0.94);
   box-shadow: 0 12px 28px rgba(26, 31, 45, 0.12);
   color: var(--card-accent);
-  font-family: Inter, sans-serif;
+  font-family: "Plus Jakarta Sans", sans-serif;
   font-size: 9.5px;
   letter-spacing: 0.02em;
 }
@@ -274,7 +274,7 @@
 .invoicePanel {
   padding: 12px;
   color: #0d1526;
-  font-family: Inter, sans-serif;
+  font-family: "Plus Jakarta Sans", sans-serif;
   font-size: 10px;
 }
 
@@ -283,7 +283,7 @@
 .invoiceRow { display: flex; justify-content: space-between; gap: 6px; padding: 6px 0; border-bottom: 1px solid #efede6; color: #626a77; }
 .invoiceTotal { padding-bottom: 0; border-bottom: 0; color: #0d1526; }
 .billingSide { display: flex; min-width: 0; flex-direction: column; gap: 7px; }
-.stateRow { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 7px 9px; color: #4b5563; font-family: Inter, sans-serif; font-size: 9.5px; }
+.stateRow { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 7px 9px; color: #4b5563; font-family: "Plus Jakarta Sans", sans-serif; font-size: 9.5px; }
 .overdue { border-color: rgba(179, 64, 47, 0.35); background: #fdf2f0; color: #b3402f; }
 .greenDot, .goldDot, .redDot { width: 7px; height: 7px; border-radius: 50% !important; }
 .greenDot { background: #2f7a5b; }
@@ -291,7 +291,7 @@
 .redDot { background: #b3402f; }
 
 .metrics { display: grid; grid-template-columns: repeat(3, 1fr); gap: 1px; border: 1px solid #e2dfd6; background: #e2dfd6; }
-.metrics > div { min-width: 0; padding: 9px; font-family: Inter, sans-serif; }
+.metrics > div { min-width: 0; padding: 9px; font-family: "Plus Jakarta Sans", sans-serif; }
 .metrics span { display: block; overflow: hidden; margin-bottom: 5px; color: #6b7280; font-size: 7.5px; font-weight: 700; letter-spacing: 0.07em; text-overflow: ellipsis; text-transform: uppercase; white-space: nowrap; }
 .metrics strong {
   display: block;
@@ -334,7 +334,7 @@
   gap: 8px;
   padding: 8px 11px;
   color: #4b5563;
-  font-family: Inter, sans-serif;
+  font-family: "Plus Jakarta Sans", sans-serif;
   font-size: 9.5px;
 }
 

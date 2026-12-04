@@ -1,5 +1,7 @@
 "use client";
 
+import { VStack } from "@astryxdesign/core/VStack";
+
 import { useState, useEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import toast from "react-hot-toast";
@@ -28,8 +30,6 @@ interface Props {
     trial_clients_used?: number | null;
     trial_transactions_used?: number | null;
     trial_accounting_entries_used?: number | null;
-    trial_rapprochement_sessions_used?: number | null;
-    trial_rapprochement_matches_used?: number | null;
   };
 }
 
@@ -55,14 +55,8 @@ const STATUS_LABELS: Record<string, { label: string; className: string }> = {
 
 const FEATURE_LABELS = [
   ["bank_import", "Import bancaire"],
-  ["saisie", "Écritures automatiques"],
-  ["paie", "La Paie"],
   ["export_fiduciaire", "Export CGNC"],
   ["avoirs", "Avoirs"],
-  ["bilan", "Bilan"],
-  ["tva_edi", "Fichier EDI TVA"],
-  ["inbox_global", "Inbox globale cabinet"],
-  ["mass_declarations", "Déclarations de masse"],
   ["multi_users", "Multi-utilisateurs"],
 ] as const;
 
@@ -121,10 +115,10 @@ export default function AbonnementTab({ userId: _userId, userEmail: _userEmail, 
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <VStack gap={4}>
       {/* Current Plan */}
-      <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-5">
-        <div className="flex items-start justify-between mb-4">
+      <VStack as="section">
+        <div className="flex items-start justify-between mb-4 border-b border-astryx-border pb-3">
           <div>
             <h3 className="text-[15px] font-bold text-[#1A1A2E]">{PLAN_LABELS[plan] ?? plan}</h3>
             <p className="mt-1 text-[11px] text-[#6B7280]">Fin de période : {nextRenewal}</p>
@@ -149,23 +143,21 @@ export default function AbonnementTab({ userId: _userId, userEmail: _userEmail, 
                 ["Scans", Number(company.trial_ocr_used ?? 0), TRIAL_LIMITS.ocr_scans],
                 ["Documents", Number(company.trial_documents_used ?? 0), TRIAL_LIMITS.documents],
                 ["Relevés", Number(company.trial_bank_statements_used ?? 0), TRIAL_LIMITS.bank_statements],
-                ["Employés", Number(company.trial_employees_used ?? 0), TRIAL_LIMITS.employees],
                 ["Dossiers", Number(company.trial_dossiers_used ?? 0), TRIAL_LIMITS.dossiers],
-                ["TVA", Number(company.trial_tva_declarations_used ?? 0), TRIAL_LIMITS.tva_declarations],
                 ["Clients", Number(company.trial_clients_used ?? 0), TRIAL_LIMITS.clients],
                 ["Transactions", Number(company.trial_transactions_used ?? 0), TRIAL_LIMITS.transactions],
                 ["Écritures", Number(company.trial_accounting_entries_used ?? 0), TRIAL_LIMITS.accounting_entries],
               ].map(([label, used, limit]) => {
                 const ratio = Math.min(1, Number(used) / Number(limit));
                 return (
-                  <div key={String(label)} className="rounded-lg border border-[#FDE68A] bg-white/80 p-2">
+                  <VStack key={String(label)} className="border-t border-astryx-border py-2">
                     <div className="flex justify-between text-[11px] font-semibold text-[#1A1A2E]">
                       <span>{label}</span><span>{used}/{limit}</span>
                     </div>
                     <div className="mt-1 h-1.5 overflow-hidden rounded-full bg-[#F3E8C8]">
-                      <div className="h-full rounded-full" style={{ width: `${ratio * 100}%`, backgroundColor: ratio >= 1 ? "#DC2626" : "#C8924A" }} />
+                      <div className="h-full rounded-full" style={{ width: `${ratio * 100}%`, backgroundColor: ratio >= 1 ? "#DC2626" : "var(--gold)" }} />
                     </div>
-                  </div>
+                  </VStack>
                 );
               })}
             </div>
@@ -218,12 +210,11 @@ export default function AbonnementTab({ userId: _userId, userEmail: _userEmail, 
             ["Stockage", formatLimit(entitlements.limits.storageGb, " Go")],
             ["Dossiers", formatLimit(entitlements.limits.dossiers)],
             ["Utilisateurs", formatLimit(entitlements.limits.users)],
-            ["Employés", formatLimit(entitlements.limits.employees)],
           ].map(([label, value]) => (
-            <div key={label} className="rounded-lg bg-[#FAFAF6] p-3">
+            <VStack key={label} className="border-t border-astryx-border py-2">
               <p className="text-[10px] font-semibold uppercase tracking-[0.4px] text-[#9CA3AF]">{label}</p>
               <p className="mt-1 text-[13px] font-bold text-[#1A1A2E]">{value}</p>
-            </div>
+            </VStack>
           ))}
         </div>}
 
@@ -257,7 +248,7 @@ export default function AbonnementTab({ userId: _userId, userEmail: _userEmail, 
             <button onClick={requestUpgrade} className="btn btn-outline">{upgradeCta.label}</button>
           </div>
         )}
-      </div>
-    </div>
+      </VStack>
+    </VStack>
   );
 }

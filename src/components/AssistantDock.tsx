@@ -2,7 +2,8 @@
 
 import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
-import { ArrowRight, Building2, CheckCircle2, FilePlus2, FileText, FolderPlus, Loader2, ListTodo, Upload, X, type LucideIcon } from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { ArrowRight, Building2, CheckCircle2, FilePlus2, FileQuestion, FileText, FolderPlus, Loader2, ListTodo, Upload, X } from "lucide-react";
 import { createClient } from "@/lib/supabase/client";
 import { useAccountOwnerId } from "@/hooks/useAccountOwner";
 import { usePermissions } from "@/hooks/usePermissions";
@@ -11,6 +12,7 @@ type Mode = "business" | "accountant" | "client_portal";
 type CompanyProfile = { raison_sociale: string | null; forme_juridique: string | null; ice: string | null; address: string | null; city: string | null; phone: string | null; email: string | null };
 type CabinetProfile = { nom_cabinet: string | null; ice: string | null; adresse: string | null; ville: string | null; telephone: string | null; email: string | null };
 type DossierProfile = { raison_sociale: string | null; forme_juridique: string | null; ice: string | null; contact_nom: string | null; contact_email: string | null; contact_phone: string | null };
+type FlaggedDocument = { id: string; file_name: string | null; dossier_id: string | null; ocr_data: { classification_reason?: string | null } | null };
 type Snapshot = {
   company?: CompanyProfile | null;
   cabinet?: CabinetProfile | null;
@@ -19,6 +21,7 @@ type Snapshot = {
   clientCount?: number;
   invoiceCount?: number;
   receiptCount?: number;
+  flaggedDocuments?: FlaggedDocument[];
 };
 type Action = { title: string; description: string; href: string; button: string; icon: LucideIcon; category: string };
 
@@ -40,8 +43,19 @@ export default function AssistantDock({ open, onClose, mode = "business", dossie
   const [snapshot, setSnapshot] = useState<Snapshot>({});
   const [loading, setLoading] = useState(true);
   const [loadFailed, setLoadFailed] = useState(false);
+  const [refreshKey, setRefreshKey] = useState(0);
   const canReadOrCreateInvoices = can("invoice", "read") || can("invoice", "create");
   const canReadOrCreateDocuments = can("document", "read") || can("document", "create");
+
+  useEffect(() => {
+    const handleDocumentUploaded = (event: Event) => {
+      if ((event as CustomEvent<{ section?: string }>).detail?.section === "unclassified") {
+        setRefreshKey((current) => current + 1);
+      }
+    };
+    document.addEventListener("mohasib:document-uploaded", handleDocumentUploaded);
+    return () => document.removeEventListener("mohasib:document-uploaded", handleDocumentUploaded);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
@@ -112,6 +126,21 @@ export default function AssistantDock({ open, onClose, mode = "business", dossie
           })());
           await Promise.all(requests);
         }
+
+        if (can("document", "read")) {
+          let flaggedQuery = db
+            .from("receipts")
+            .select("id,file_name,dossier_id,ocr_data")
+            .eq("document_area", "unclassified")
+            .order("created_at", { ascending: false })
+            .limit(5);
+          if (dossierId) flaggedQuery = flaggedQuery.eq("dossier_id", dossierId);
+          else if (mode === "business") flaggedQuery = flaggedQuery.eq("user_id", ownerId).is("dossier_id", null);
+          else flaggedQuery = flaggedQuery.eq("user_id", ownerId).not("dossier_id", "is", null);
+          const { data, error } = await flaggedQuery;
+          if (error) failed = true;
+          next.flaggedDocuments = (data ?? []) as FlaggedDocument[];
+        }
       } catch {
         failed = true;
       }
@@ -122,10 +151,23 @@ export default function AssistantDock({ open, onClose, mode = "business", dossie
       }
     })();
     return () => { active = false; };
-  }, [open, mode, dossierId, ownerId, isOwner, can, canReadOrCreateInvoices, canReadOrCreateDocuments]);
+  }, [open, mode, dossierId, ownerId, isOwner, can, canReadOrCreateInvoices, canReadOrCreateDocuments, refreshKey]);
 
   const actions = useMemo<Action[]>(() => {
     const next: Action[] = [];
+    for (const document of snapshot.flaggedDocuments ?? []) {
+      const href = document.dossier_id
+        ? `/comptable-pro/dossiers/${document.dossier_id}/documents-a-classer?document=${document.id}`
+        : `/documents-a-classer?document=${document.id}`;
+      next.push({
+        category: "À vérifier",
+        icon: FileQuestion,
+        title: `Vérifier ${document.file_name || "un document signalé"}`,
+        description: document.ocr_data?.classification_reason || "Le type de ce document n’a pas pu être déterminé avec suffisamment de fiabilité.",
+        href,
+        button: "Examiner le document",
+      });
+    }
     if (mode === "business") {
       if (isOwner && can("settings", "update") && companyNeedsSetup(snapshot.company)) next.push({
         category: "Compte", icon: Building2, title: "Complétez les informations de votre entreprise",
@@ -209,10 +251,10 @@ export default function AssistantDock({ open, onClose, mode = "business", dossie
   if (!open) return null;
 
   return (
-    <aside id="mohasib-assistant-dock" role="dialog" aria-label="À faire ensuite" className="mohasib-side-card fixed bottom-[calc(56px+env(safe-area-inset-bottom))] right-0 top-16 z-[80] flex w-full flex-col overflow-hidden sm:w-[400px] md:bottom-[14px] md:right-[14px]">
+    <aside id="mohasib-assistant-dock" role="dialog" aria-label="À faire ensuite" className="mohasib-side-card fixed bottom-[calc(56px+env(safe-area-inset-bottom))] right-0 top-[80px] z-[80] flex w-full flex-col overflow-hidden sm:w-[400px] md:bottom-[14px] md:right-[14px]">
       <header className="flex h-14 flex-shrink-0 items-center justify-between border-b border-black/[0.07] px-4">
         <div className="flex items-center gap-2.5">
-          <ListTodo size={16} className="text-[#C8924A]" />
+          <ListTodo size={16} className="text-gold" />
           <div><h2 className="text-[13px] font-bold text-[#1A1A2E]">À faire ensuite</h2><p className="text-[10px] text-[#8A909B]">{loading ? "Vérification en cours" : `${actions.length} action${actions.length === 1 ? "" : "s"} suggérée${actions.length === 1 ? "" : "s"}`}</p></div>
         </div>
         <button type="button" onClick={onClose} className="flex h-8 w-8 items-center justify-center rounded-md text-[#6B7280] hover:bg-black/[0.04]" aria-label="Fermer À faire ensuite"><X size={16} /></button>
@@ -230,7 +272,7 @@ export default function AssistantDock({ open, onClose, mode = "business", dossie
             </header>
             <div className="space-y-3 bg-[#F7F7F3] p-3">
               {items.map(({ title, description, href, button, icon: Icon }) => (
-                <article key={href} className="rounded-xl border border-[#E9E8E2] bg-white p-3.5 shadow-[0_2px_8px_rgba(26,26,46,0.035)] transition-shadow hover:shadow-[0_5px_14px_rgba(26,26,46,0.075)]">
+                <article key={`${href}-${title}`} className="rounded-xl border border-[#E9E8E2] bg-white p-3.5 shadow-[0_2px_8px_rgba(26,26,46,0.035)] transition-shadow hover:shadow-[0_5px_14px_rgba(26,26,46,0.075)]">
                   <div className="flex items-start gap-3">
                     <span className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg bg-[#F7F3EA] text-[#B9853F]"><Icon size={17} /></span>
                     <div className="min-w-0 flex-1">

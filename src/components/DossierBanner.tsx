@@ -23,7 +23,7 @@ export default function DossierBanner({ dossier }: Props) {
   return (
     <div
       className="flex items-center justify-between px-4 h-10 text-white text-[12.5px] flex-shrink-0"
-      style={{ backgroundColor: "#C8924A" }}
+      style={{ backgroundColor: "var(--gold)" }}
     >
       <div className="flex items-center gap-2.5">
         <Folder size={14} />

@@ -1,14 +1,13 @@
+import Link from "next/link";
 import { RequestStatus } from "@/components/admin/AdminControls";
+import { AdminError, AdminPagination } from "@/components/admin/AdminPage";
 import { adminContext, formatDate } from "@/lib/admin-data";
-
-export default async function RequestsPage() {
-  const { admin } = await adminContext();
-  const [upgrades, custom] = await Promise.all([
-    admin.from("upgrade_requests").select("*, companies(raison_sociale)").order("created_at", { ascending: false }),
-    admin.from("custom_requests").select("*, companies(raison_sociale)").order("created_at", { ascending: false }),
-  ]);
-  return <div><h1 className="text-xl font-bold">Demandes</h1><p className="mt-1 text-xs text-gray-500">Montées en gamme et demandes personnalisées</p>
-    <section className="mt-5 rounded-md border border-black/10 bg-white"><h2 className="border-b border-black/10 px-4 py-3 text-sm font-bold">Demandes de changement tarifaire</h2><div className="divide-y divide-black/5">{(upgrades.data ?? []).map(item => <div key={item.id} className="grid items-center gap-2 px-4 py-3 text-[11px] sm:grid-cols-[1fr_1fr_140px_130px]"><b>{(item.companies as { raison_sociale?: string } | null)?.raison_sociale || "—"}</b><span>{item.current_plan} → {item.requested_plan}</span><span className="text-gray-500">{formatDate(item.created_at)}</span><RequestStatus id={item.id} current={item.status} /></div>)}</div></section>
-    <section className="mt-5 rounded-md border border-black/10 bg-white"><h2 className="border-b border-black/10 px-4 py-3 text-sm font-bold">Demandes personnalisées</h2><div className="divide-y divide-black/5">{(custom.data ?? []).map(item => <div key={item.id} className="grid items-center gap-2 px-4 py-3 text-[11px] sm:grid-cols-[1fr_2fr_140px_130px]"><div><b>{item.name || item.email}</b><div className="text-gray-500">{item.email}</div></div><span>{item.message || "—"}</span><span className="text-gray-500">{formatDate(item.created_at)}</span><RequestStatus id={`custom:${item.id}`} current={item.status} /></div>)}</div></section>
-  </div>;
+import { adminPage, ADMIN_PAGE_SIZE } from "@/lib/admin-query";
+import { pricingPlanLabel } from "@/lib/pricing";
+export default async function RequestsPage({ searchParams }: { searchParams: Promise<Record<string, string | undefined>> }) {
+  const filters = await searchParams; const { admin } = await adminContext(); const page = adminPage(filters.page); const custom = filters.type === "custom";
+  let query = admin.from(custom ? "custom_requests" : "upgrade_requests").select("*, companies(raison_sociale)", { count: "exact" }).order("created_at", { ascending: false }).order("id");
+  if (filters.status) query = query.eq("status", filters.status);
+  const { data, error, count } = await query.range((page - 1) * ADMIN_PAGE_SIZE, page * ADMIN_PAGE_SIZE - 1);
+  return <div><h1 className="text-2xl font-semibold">Changements d’offre</h1><p className="mb-5 mt-2 text-sm text-slate-500">Suivez la demande commerciale, puis configurez et appliquez l’offre dans le compte concerné.</p><form className="mb-5 flex flex-wrap gap-3 rounded-xl border bg-white p-4"><select aria-label="Type de demande" name="type" defaultValue={custom ? "custom" : "upgrade"} className="input flex-1"><option value="upgrade">Changements de formule</option><option value="custom">Demandes sur mesure</option></select><select aria-label="Statut de la demande" name="status" defaultValue={filters.status || ""} className="input flex-1"><option value="">Tous les statuts</option>{["nouveau", "contacté", "finalisé", "cancelled"].map(value => <option key={value}>{value}</option>)}</select><button className="rounded-lg bg-slate-900 px-4 text-xs text-white">Filtrer</button></form>{error ? <AdminError /> : <><section className="divide-y rounded-xl border bg-white">{(data ?? []).map(item => <article key={item.id} className="grid gap-4 p-5 sm:grid-cols-[1fr_1.5fr_140px_130px]"><div><b className="text-sm">{item.name || (item.companies as { raison_sociale?: string } | null)?.raison_sociale || item.email || "Compte"}</b>{item.email && <p className="mt-1 text-xs text-slate-500">{item.email}</p>}{item.company_id && <Link className="mt-2 block text-xs underline" href={`/admin/comptes/${item.company_id}`}>Ouvrir le compte →</Link>}</div><p className="whitespace-pre-wrap text-sm">{custom ? item.message || "—" : `${pricingPlanLabel(item.current_plan)} → ${pricingPlanLabel(item.requested_plan)}`}</p><p className="text-xs text-slate-400">{formatDate(item.created_at)}</p><div><RequestStatus id={custom ? `custom:${item.id}` : item.id} current={item.status} /></div></article>)}{!data?.length && <p className="p-10 text-center text-sm text-slate-400">Aucune demande pour ces filtres.</p>}</section><AdminPagination page={page} total={count ?? 0} base="/admin/demandes" filters={filters} /></>}</div>;
 }

@@ -1,11 +1,23 @@
 "use client";
 
+import { SettingsLink } from "@/components/SettingsPopupProvider";
 import { useState, useRef, useCallback, useEffect, useLayoutEffect } from "react";
 import { createClient } from "@/lib/supabase/client";
 import toast from "react-hot-toast";
 import { translateError } from "@/lib/errors";
 import { BANK_STATEMENT_PDF_MAX_PAGES, countBankStatementPdfPages } from "@/lib/bank-import-limits";
-import { AlertTriangle, Ban, Check, Clock3, Download, ExternalLink, FileSpreadsheet, FileText, Image as ImageIcon, Loader2, Search, Trash2, Upload, X, XCircle } from "lucide-react";
+import { bankStatementDetails, statementClosingDetails, statementCurrency, type BankStatementDetailsInput } from "@/lib/bank-statement-details";
+import { importedBankAccountKey, importedRunningBalance, type BankAccount } from "@/lib/bank-account-workspace";
+import { formatDateInTimeZone } from "@/lib/dashboard-deadlines";
+import { verifyBankImportBalances } from "@/lib/bank-import-verification";
+import { DateInput } from "@astryxdesign/core/DateInput";
+import type { ISODateString } from "@astryxdesign/core/Calendar";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { Selector } from "@astryxdesign/core/Selector";
+import { bankLogo } from "@/components/BankLogo";
+import { AlertTriangle, Ban, Check, Clock3, Download, ExternalLink, FileSpreadsheet, FileText, ImageIcon, Loader2, Search, Trash2, Upload, X, XCircle } from "lucide-react";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -16,6 +28,7 @@ interface ExtractedTx {
   amount: number;     // positive = income, negative = expense
   category: string;
   reference: string | null;
+  balance: number | null;
   checked: boolean;
   isDuplicate: boolean;
 }
@@ -25,9 +38,11 @@ interface Props {
   onClose: () => void;
   userId: string;
   dossierId?: string | null;
-  onImported: () => void;
+  onImported: (accountKey: string | null) => void;
   initialFile?: File | null;
   autoAnalyzeInitialFile?: boolean;
+  accounts?: BankAccount[];
+  preferredAccount?: BankAccount;
 }
 
 // ─── Constants ────────────────────────────────────────────────────────────────
@@ -61,9 +76,8 @@ async function countExcelRows(f: File): Promise<number> {
   return XLSX.utils.sheet_to_json(ws).length;
 };
 
-function fmt(n: number) {
-  return Math.abs(n).toLocaleString("fr-MA", { minimumFractionDigits: 2 }) + " MAD";
-}
+const emptyStatement = { bankName: "", accountReference: "", currency: "MAD", closingBalance: "", closingDate: "", openingBalance: "" };
+const automaticAccount = "automatic";
 
 function fmtElapsed(seconds: number) {
   const minutes = Math.floor(seconds / 60);
@@ -79,7 +93,7 @@ function StatementPreview({ file, url }: { file: File | null; url: string | null
       <div className="flex h-10 flex-shrink-0 items-center justify-between border-b border-black/10 bg-[#F9FAFB] px-4">
         <span className="text-[10.5px] font-bold uppercase tracking-[0.55px] text-[#6B7280]">Document original</span>
         {url && (
-          <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-[#C8924A] hover:underline">
+          <a href={url} target="_blank" rel="noreferrer" className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-gold hover:underline">
             <ExternalLink size={11} /> Ouvrir en plein écran
           </a>
         )}
@@ -96,7 +110,7 @@ function StatementPreview({ file, url }: { file: File | null; url: string | null
           </div>
         ) : (
           <div className="m-6 flex max-w-sm flex-col items-center rounded-xl border border-black/10 bg-white p-7 text-center shadow-sm">
-            <FileSpreadsheet size={38} className="mb-3 text-[#C8924A]" />
+            <FileSpreadsheet size={38} className="mb-3 text-gold" />
             <p className="max-w-full truncate text-[13px] font-semibold text-[#1A1A2E]">{file.name}</p>
             <p className="mt-1 text-[11.5px] text-[#8A909B]">L’aperçu intégré n’est pas disponible pour ce format.</p>
             <a href={url} download={file.name} className="btn btn-outline mt-4 inline-flex items-center gap-1.5">
@@ -125,20 +139,20 @@ function StepIndicator({ step }: { step: number }) {
               <div
                 className={`w-6 h-6 rounded-full flex items-center justify-center text-[10px] font-bold transition-all ${
                   done
-                    ? "bg-[#0D1526] text-[#C8924A]"
+                    ? "bg-[#0D1526] text-gold"
                     : active
-                    ? "bg-[#C8924A] text-white"
+                    ? "bg-gold text-white"
                     : "bg-[#F3F4F6] text-[#9CA3AF]"
                 }`}
               >
                 {done ? <Check size={10} /> : n}
               </div>
-              <span className={`text-[9.5px] font-medium whitespace-nowrap ${active ? "text-[#C8924A]" : done ? "text-[#0D1526]" : "text-[#9CA3AF]"}`}>
+              <span className={`text-[9.5px] font-medium whitespace-nowrap ${active ? "text-gold" : done ? "text-[#0D1526]" : "text-[#9CA3AF]"}`}>
                 {label}
               </span>
             </div>
             {i < labels.length - 1 && (
-              <div className={`h-[1.5px] flex-1 mx-1 mb-3.5 transition-all ${step > n ? "bg-[#C8924A]" : "bg-[#E5E7EB]"}`} />
+              <div className={`h-[1.5px] flex-1 mx-1 mb-3.5 transition-all ${step > n ? "bg-gold" : "bg-[#E5E7EB]"}`} />
             )}
           </div>
         );
@@ -149,7 +163,7 @@ function StepIndicator({ step }: { step: number }) {
 
 // ─── Main component ───────────────────────────────────────────────────────────
 
-export default function BankImportModal({ open, onClose, userId, dossierId, onImported, initialFile = null, autoAnalyzeInitialFile = false }: Props) {
+export default function BankImportModal({ open, onClose, userId, dossierId, onImported, initialFile = null, autoAnalyzeInitialFile = false, accounts: providedAccounts, preferredAccount }: Props) {
   const supabase = createClient();
   const startsWithAutomaticAnalysis = Boolean(open && initialFile && autoAnalyzeInitialFile);
 
@@ -168,6 +182,14 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
   // Review
   const [transactions, setTransactions] = useState<ExtractedTx[]>([]);
   const [period, setPeriod] = useState<string | null>(null);
+  const [statement, setStatement] = useState(emptyStatement);
+  const [resolutionNote, setResolutionNote] = useState("");
+  const [resolutionRequired, setResolutionRequired] = useState(false);
+  const [accountChoice, setAccountChoice] = useState(automaticAccount);
+  const [accountMismatch, setAccountMismatch] = useState(false);
+  const [existingTransactions, setExistingTransactions] = useState<Set<string>>(new Set());
+  const [checkingAccount, setCheckingAccount] = useState(false);
+  const accountChange = useRef(0);
   const [analysisUsage, setAnalysisUsage] = useState<{
     totalTokens: number;
     estimatedCostUsd: number;
@@ -177,6 +199,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
   const [editingId, setEditingId] = useState<string | null>(null);
   const [editingValue, setEditingValue] = useState("");
   const [importing, setImporting] = useState(false);
+  const [fetchedAccounts, setFetchedAccounts] = useState<BankAccount[] | null>(null);
   const [mobileReviewPane, setMobileReviewPane] = useState<"document" | "data">("document");
   const [filePreviewUrl, setFilePreviewUrl] = useState<string | null>(null);
 
@@ -200,6 +223,34 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
   const fileInputRef = useRef<HTMLInputElement>(null);
   const analysisAbortRef = useRef<AbortController | null>(null);
   const autoAnalyzeStartedRef = useRef(false);
+  const today = formatDateInTimeZone(new Date(), "Africa/Casablanca") as ISODateString;
+  const accounts = providedAccounts ?? fetchedAccounts ?? [];
+  const loadingAccounts = !dossierId && !providedAccounts && fetchedAccounts === null;
+  const duplicateKey = (accountKey: string | null, currency: string, date: string, amount: number) =>
+    `${accountKey ?? ""}|${currency}|${date}|${amount}`;
+  const assignedAccount = accounts.find(account => account.accountKey === accountChoice);
+  const currency = assignedAccount?.currency ?? statementCurrency.safeParse(statement.currency).data;
+  const canSaveBalance = !dossierId && hasClosingDetails(statement, assignedAccount);
+
+  function hasClosingDetails(details: BankStatementDetailsInput, account?: BankAccount) {
+    const schema = account ? statementClosingDetails : bankStatementDetails;
+    return schema.safeParse(details).success && details.closingDate <= today;
+  }
+
+  useEffect(() => {
+    if (!open || dossierId || providedAccounts) return;
+    const controller = new AbortController();
+    fetch("/api/bank/accounts", { signal: controller.signal, cache: "no-store" })
+      .then(response => response.ok ? response.json() : { accounts: [] })
+      .then(catalog => {
+        if (!controller.signal.aborted) setFetchedAccounts(catalog.accounts);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setFetchedAccounts([]);
+      });
+    return () => controller.abort();
+  }, [open, dossierId, providedAccounts, userId]);
+  const fmt = (amount: number) => `${Math.abs(amount).toLocaleString("fr-MA", { minimumFractionDigits: 2 })} ${currency ?? ""}`;
 
   useLayoutEffect(() => {
     if (!open || !initialFile || !autoAnalyzeInitialFile || file === initialFile) return;
@@ -237,6 +288,10 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
         autoAnalyzeStartedRef.current = false;
         setStep(1); setFile(null); setBank(""); setApiError(null);
         setAnalysisStartedAt(null); setElapsedSeconds(0); setTransactions([]); setPeriod(null); setAnalysisUsage(null);
+        accountChange.current++;
+        setCheckingAccount(false);
+        setStatement(emptyStatement); setExistingTransactions(new Set());
+        setAccountChoice(automaticAccount); setAccountMismatch(false);
         setFilter("all"); setSearch(""); setEditingId(null);
         setMobileReviewPane("document");
         setImportedStats(null); setFileValidation(null); setValidating(false); setLimitReached(null);
@@ -307,13 +362,14 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
   // ── Analyze ────────────────────────────────────────────────────────────────
 
   function closeModal() {
+    if (importing) return;
     analysisAbortRef.current?.abort();
     analysisAbortRef.current = null;
     onClose();
   }
 
   async function analyze() {
-    if (!file) return;
+    if (!file || loadingAccounts) return;
     setStep(2);
     setApiError(null);
     setElapsedSeconds(0);
@@ -322,6 +378,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
     const fd = new FormData();
     fd.append("file", file);
     if (bank) fd.append("bank", bank);
+    if (!dossierId) fd.append("treasury", "true");
 
     let res: Response;
     const controller = new AbortController();
@@ -362,35 +419,65 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
     await sleep(500);
 
     // Fetch existing transactions to detect duplicates
-    const dupQuery = supabase.from("transactions").select("date, amount, type");
-    const { data: existing } = await (dossierId
-      ? dupQuery.eq("dossier_id", dossierId)
-      : dupQuery.eq("user_id", userId));
-
-    const existingSet = new Set(
-      (existing ?? []).map((t: any) => {
-        const signed = t.type === "income" ? Number(t.amount) : -Number(t.amount);
-        return `${t.date}|${signed}`;
-      })
-    );
+    const statementData = {
+      bankName: result.statement?.bankName ?? (bank === "Autre" ? "" : bank),
+      accountReference: result.statement?.accountReference ?? "",
+      currency: result.statement?.currency ?? preferredAccount?.currency ?? "MAD",
+      openingBalance: result.statement?.openingBalance ?? "",
+      closingBalance: result.statement?.closingBalance ?? "",
+      closingDate: result.statement?.closingDate ?? "",
+    };
+    const detectedKey = dossierId ? null : await importedBankAccountKey(statementData.accountReference, statementData.currency);
+    const matchesPreferred = preferredAccount && statementData.currency === preferredAccount.currency
+      && (!detectedKey || detectedKey === preferredAccount.accountKey);
+    const detectedAccount = accounts.find(account => account.accountKey === detectedKey);
+    const initialAccount = matchesPreferred ? preferredAccount : preferredAccount ? undefined : detectedAccount;
+    const needsConfirmation = Boolean(preferredAccount && !matchesPreferred);
+    const accountKey = needsConfirmation ? null : await resolveImportAccount(statementData, initialAccount);
+    const existingSet = new Set<string>();
+    const pageSize = 500;
+    for (let offset = 0; ; offset += pageSize) {
+      const query = supabase.from("transactions")
+        .select(dossierId ? "date,amount,type,currency" : "date,amount,type,currency,statement_account_key");
+      const { data } = await (dossierId
+        ? query.eq("dossier_id", dossierId)
+        : query.eq("user_id", userId).is("dossier_id", null))
+        .order("id").range(offset, offset + pageSize - 1)
+        .returns<{ date: string; amount: number; type: string; currency: string | null; statement_account_key?: string | null }[]>();
+      if (!data) break;
+      for (const row of data) {
+        const signed = row.type === "income" ? Number(row.amount) : -Number(row.amount);
+        existingSet.add(duplicateKey(row.statement_account_key ?? null, row.currency || "MAD", row.date, signed));
+      }
+      if (data.length < pageSize) break;
+    }
 
     const txs: ExtractedTx[] = (result.transactions as any[]).map((t, i) => {
       const amt = Number(t.amount ?? 0);
-      const key = `${t.date}|${amt}`;
-      const isDup = existingSet.has(key);
+      const key = duplicateKey(accountKey, dossierId ? "MAD" : initialAccount?.currency ?? statementData.currency, t.date, amt);
+      const isDup = !needsConfirmation && existingSet.has(key);
       return {
         _id: `${i}-${t.date}-${t.amount}-${Math.random().toString(36).slice(2, 6)}`,
-        date: t.date,
+        date: t.date ?? "",
         description: t.description,
         amount: amt,
         category: t.category,
         reference: t.reference ?? null,
+        balance: importedRunningBalance(t.balance),
         checked: !isDup,
         isDuplicate: isDup,
       };
     });
 
     setTransactions(txs);
+    setStatement(statementData);
+    setResolutionNote("");
+    setResolutionRequired(verifyBankImportBalances(
+      statementData.openingBalance, statementData.closingBalance, statementData.closingDate, txs,
+    ).kind !== "balanced");
+    setAccountChoice(initialAccount?.accountKey ?? (needsConfirmation ? "" : automaticAccount));
+    setAccountMismatch(needsConfirmation);
+    setExistingTransactions(existingSet);
     setPeriod(result.period ?? null);
     setAnalysisUsage(result.processing ? {
       totalTokens: Number(result.processing.total_tokens ?? 0),
@@ -402,7 +489,8 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
   }
 
   useEffect(() => {
-    if (!open || !autoAnalyzeInitialFile || !initialFile || file !== initialFile || !fileValidation || validating || autoAnalyzeStartedRef.current) return;
+    if (!open || !autoAnalyzeInitialFile || !initialFile || file !== initialFile || !fileValidation || validating
+      || loadingAccounts || autoAnalyzeStartedRef.current) return;
     if (!fileValidation.valid) {
       setAnalysisStartedAt(null);
       setStep(1);
@@ -410,9 +498,43 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
     }
     autoAnalyzeStartedRef.current = true;
     void analyze();
-  }, [autoAnalyzeInitialFile, file, fileValidation, initialFile, open, step, validating]); // eslint-disable-line react-hooks/exhaustive-deps
+  }, [autoAnalyzeInitialFile, file, fileValidation, initialFile, loadingAccounts, open, step, validating]); // eslint-disable-line react-hooks/exhaustive-deps
 
   // ── Review helpers ─────────────────────────────────────────────────────────
+
+  async function resolveImportAccount(details: BankStatementDetailsInput, account?: BankAccount) {
+    if (dossierId) return null;
+    if (account) return account.accountKey;
+    const key = await importedBankAccountKey(details.accountReference, details.currency);
+    return key && (hasClosingDetails(details) || accounts.some(item => item.accountKey === key)) ? key : null;
+  }
+
+  async function updateDuplicates(next: BankStatementDetailsInput, choice: string) {
+    const change = ++accountChange.current;
+    setCheckingAccount(true);
+    const account = accounts.find(item => item.accountKey === choice);
+    const accountKey = await resolveImportAccount(next, account);
+    if (change !== accountChange.current) return;
+    const nextCurrency = account?.currency ?? statementCurrency.safeParse(next.currency).data;
+    setTransactions(previous => previous.map(transaction => {
+      const isDuplicate = Boolean(choice && nextCurrency && existingTransactions.has(
+        duplicateKey(accountKey, nextCurrency, transaction.date, transaction.amount),
+      ));
+      return { ...transaction, isDuplicate, checked: !isDuplicate && (transaction.isDuplicate || transaction.checked) };
+    }));
+    setCheckingAccount(false);
+  }
+
+  function updateStatement<K extends keyof typeof emptyStatement>(field: K, value: (typeof emptyStatement)[K]) {
+    const next = { ...statement, [field]: value };
+    setStatement(next);
+    if (!assignedAccount && field !== "bankName") void updateDuplicates(next, accountChoice);
+  }
+
+  function chooseAccount(choice: string) {
+    setAccountChoice(choice);
+    void updateDuplicates(statement, choice);
+  }
 
   function toggleAll(checked: boolean) {
     setTransactions((prev) =>
@@ -466,6 +588,13 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
   });
 
   const selectedTxs = transactions.filter((t) => t.checked);
+  const verification = verifyBankImportBalances(statement.openingBalance, statement.closingBalance, statement.closingDate, selectedTxs);
+  const canCommit = currency === "MAD" && !!accountChoice && verification.kind === "balanced"
+    && statement.closingDate <= today && (!resolutionRequired || !!resolutionNote.trim());
+  const verificationMessage = verification.kind === "mismatch"
+    ? `Écart de ${fmt(Math.abs(verification.difference) / 100)} MAD. Vérifiez les soldes, les signes et les mouvements manquants ou cochés en trop.`
+    : verification.kind === "missing_balances" ? "Renseignez les soldes d’ouverture et de clôture ainsi que la date du relevé."
+      : verification.kind === "invalid_movement" ? "Corrigez les dates et les montants des mouvements sélectionnés." : null;
   const dupCount = transactions.filter((t) => t.isDuplicate).length;
 
   const totalIncome = selectedTxs.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0);
@@ -474,35 +603,40 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
   // ── Import ─────────────────────────────────────────────────────────────────
 
   async function doImport() {
-    if (selectedTxs.length === 0 || !file) return;
+    if (!file || !canCommit || importing || checkingAccount) return;
     setImporting(true);
 
-    const rows = selectedTxs.map((t) => ({
-      user_id: userId,
-      ...(dossierId ? { dossier_id: dossierId } : {}),
-      type: t.amount >= 0 ? "income" : "expense",
-      description: t.description,
-      amount: Math.abs(t.amount),
-      date: t.date,
-      category: t.category || null,
-      currency: "MAD",
-      source: "bank_import",
-      bank_reference: t.reference || null,
-    }));
-
-    let { error } = await supabase.from("transactions").insert(rows);
-
-    // Graceful fallback: if new columns don't exist, retry without them
-    if (error && (error.message.includes("source") || error.message.includes("bank_reference"))) {
-      const simpleRows = rows.map((row) => Object.fromEntries(
-        Object.entries(row).filter(([key]) => key !== "source" && key !== "bank_reference"),
-      ));
-      ({ error } = await supabase.from("transactions").insert(simpleRows));
-    }
-
-    if (error) {
+    let accountKey: string | null;
+    let commit: { replayed?: boolean };
+    try {
+      accountKey = await resolveImportAccount(statement, assignedAccount);
+      const fingerprint = Array.from(new Uint8Array(await crypto.subtle.digest("SHA-256", await file.arrayBuffer())))
+        .map(byte => byte.toString(16).padStart(2, "0")).join("");
+      const response = await fetch("/api/import/bank-statement/commit", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          dossierId, fingerprint, currency, opening: statement.openingBalance,
+          closing: statement.closingBalance, closingDate: statement.closingDate,
+          accountKey, resolutionNote,
+          rows: selectedTxs.map(row => ({
+            date: row.date, description: row.description, amount: row.amount,
+            category: row.category || null, reference: row.reference, balance: row.balance,
+          })),
+        }),
+      });
+      commit = await response.json();
+      if (!response.ok) throw new Error((commit as { error?: string }).error ?? "Le relevé n’a pas pu être enregistré.");
+    } catch (error) {
       setImporting(false);
-      toast.error(translateError(error), { duration: 8000 });
+      toast.error(translateError(error));
+      return;
+    }
+    const knownAccount = accounts.find(account => account.accountKey === accountKey);
+    if (commit.replayed) {
+      setImporting(false);
+      toast.success("Ce relevé est déjà enregistré.");
+      onImported(accountKey);
       return;
     }
 
@@ -512,6 +646,16 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
     archiveForm.set("category", "Relevé bancaire");
     archiveForm.set("notes", period ? `Période : ${period}` : "");
     if (dossierId) archiveForm.set("dossierId", dossierId);
+    if (knownAccount) archiveForm.set("statementAccountKey", knownAccount.accountKey);
+    if (canSaveBalance) {
+      if (!knownAccount) {
+        archiveForm.set("statementAccountReference", statement.accountReference);
+        archiveForm.set("statementBankName", statement.bankName);
+      archiveForm.set("statementCurrency", "MAD");
+      }
+      archiveForm.set("statementClosingBalance", statement.closingBalance);
+      archiveForm.set("statementClosingDate", statement.closingDate);
+    }
 
     let archiveError: string | null = null;
     try {
@@ -525,6 +669,12 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
       }
     } catch {
       archiveError = "Archivage du relevé impossible.";
+    }
+
+    if (archiveError && selectedTxs.length === 0) {
+      setImporting(false);
+      toast.error(archiveError, { duration: 8000 });
+      return;
     }
 
     const income = selectedTxs.filter((t) => t.amount > 0);
@@ -542,9 +692,11 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
     }
     setImporting(false);
     setStep(4);
-    onImported();
+    onImported(archiveError && !knownAccount ? null : accountKey);
     if (archiveError) {
       toast.error(`Transactions importées, mais ${archiveError.toLowerCase()}`, { duration: 8000 });
+    } else if (canSaveBalance && selectedTxs.length) {
+      toast.success("Solde du relevé enregistré dans Trésorerie.");
     }
   }
 
@@ -565,11 +717,12 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
               Importer un relevé bancaire
             </h2>
             {period && step >= 3 && (
-              <p className="text-[11.5px] text-[#C8924A] font-medium mt-0.5">{period}</p>
+              <p className="text-[11.5px] text-gold font-medium mt-0.5">{period}</p>
             )}
           </div>
           <button
             onClick={closeModal}
+            disabled={importing}
             className="text-[#6B7280] transition-colors hover:text-[#1A1A2E]"
             aria-label={step === 2 ? "Annuler l’analyse et fermer" : "Fermer"}
             title={step === 2 ? "Annuler l’analyse et fermer" : "Fermer"}
@@ -587,6 +740,9 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
           {/* ── STEP 1: Upload ────────────────────────────────────────────── */}
           {step === 1 && (
             <div className="flex flex-1 flex-col gap-4 overflow-y-auto p-4 sm:p-6">
+              {preferredAccount && <Text type="supporting">
+                Compte sélectionné · {preferredAccount.name} · {preferredAccount.currency}
+              </Text>}
 
               {/* Hidden file input — single instance */}
               <input
@@ -612,8 +768,8 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                 <div
                   className={`border-2 border-dashed rounded-xl p-10 flex flex-col items-center justify-center gap-3 cursor-pointer transition-all ${
                     dragOver
-                      ? "border-[#C8924A] bg-[rgba(200,146,74,0.06)]"
-                      : "border-[rgba(0,0,0,0.15)] hover:border-[#C8924A] hover:bg-[rgba(200,146,74,0.03)]"
+                      ? "border-gold bg-gold/[0.06]"
+                      : "border-[rgba(0,0,0,0.15)] hover:border-gold hover:bg-gold/[0.03]"
                   }`}
                   onClick={() => fileInputRef.current?.click()}
                   onDragOver={(e) => { e.preventDefault(); setDragOver(true); }}
@@ -622,7 +778,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                 >
                   {validating ? (
                     <>
-                      <Loader2 size={22} className="animate-spin text-[#C8924A]" />
+                      <Loader2 size={22} className="animate-spin text-gold" />
                       <p className="text-[12.5px] text-[#6B7280]">Vérification du fichier...</p>
                     </>
                   ) : (
@@ -652,20 +808,20 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                     {fileValidation.type === "pdf" ? (
                       <>
                         <p>• Divisez le PDF sur{" "}
-                          <a href="https://smallpdf.com/split-pdf" target="_blank" rel="noopener noreferrer" className="text-[#C8924A] underline">smallpdf.com</a>
+                          <a href="https://smallpdf.com/split-pdf" target="_blank" rel="noopener noreferrer" className="text-gold underline">smallpdf.com</a>
                         </p>
                         <a href="https://smallpdf.com/split-pdf" target="_blank" rel="noopener noreferrer"
-                          className="inline-flex items-center gap-1 text-[12px] text-[#C8924A] border border-[#C8924A] rounded-lg px-3 py-1.5 w-fit hover:bg-[rgba(200,146,74,0.05)] transition-colors">
+                          className="inline-flex items-center gap-1 text-[12px] text-gold border border-gold rounded-lg px-3 py-1.5 w-fit hover:bg-gold/[0.05] transition-colors">
                           <ExternalLink size={13} /> Ouvrir smallpdf.com
                         </a>
                       </>
                     ) : (
-                      <p>• Filtrez les dates dans Excel pour garder seulement 3 mois de transactions.</p>
+                      <p>• Filtrez les dates dans Excel pour garder seulement 3 mois de mouvements.</p>
                     )}
                   </div>
                   <button
                     onClick={() => { setFile(null); setFileValidation(null); fileInputRef.current?.click(); }}
-                    className="text-[12px] text-[#C8924A] border border-[#C8924A] rounded-lg px-4 py-2 w-fit hover:bg-[rgba(200,146,74,0.05)] transition-colors"
+                    className="text-[12px] text-gold border border-gold rounded-lg px-4 py-2 w-fit hover:bg-gold/[0.05] transition-colors"
                   >
                     ← Choisir un autre fichier
                   </button>
@@ -718,12 +874,12 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
               <div className="mt-auto flex justify-end">
                 <button
                   onClick={analyze}
-                  disabled={!file || validating || !fileValidation?.valid}
-                  className="btn btn-gold px-6 disabled:opacity-50"
+                  disabled={!file || validating || loadingAccounts || !fileValidation?.valid}
+                  className="workspace-action-filled disabled:opacity-50"
                 >
                   {fileValidation && !fileValidation.valid
                     ? "Fichier trop volumineux"
-                    : "Extraire les transactions →"}
+                    : loadingAccounts ? "Chargement des comptes…" : "Extraire les mouvements →"}
                 </button>
               </div>
             </div>
@@ -791,7 +947,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                       </div>
                       <div className="flex items-center gap-3 py-3.5 text-[13px] font-semibold text-[#8A909B]">
                         <span className="h-5 w-5 rounded-full border border-[#D1D5DB]" />
-                        <span>Vérification des transactions</span>
+                        <span>Vérification des mouvements</span>
                         <span className="ml-auto text-[11px] font-bold">À suivre</span>
                       </div>
                     </div>
@@ -819,7 +975,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                     aria-pressed={mobileReviewPane === pane}
                     className={`min-h-10 rounded-md text-[12px] font-semibold transition-colors ${mobileReviewPane === pane ? "bg-[#0D1526] text-white" : "text-[#6B7280]"}`}
                   >
-                    {pane === "document" ? "Document" : `Transactions (${transactions.length})`}
+                    {pane === "document" ? "Document" : `Mouvements (${transactions.length})`}
                   </button>
                 ))}
               </div>
@@ -829,22 +985,67 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                   <StatementPreview file={file} url={filePreviewUrl} />
                 </div>
 
-                <section className={`${mobileReviewPane === "data" ? "flex" : "hidden"} min-h-0 flex-col border-l border-black/10 bg-white md:flex`} aria-label="Transactions extraites à vérifier">
+                <section className={`${mobileReviewPane === "data" ? "flex" : "hidden"} min-h-0 flex-col border-l border-black/10 bg-white md:flex`} aria-label="Mouvements extraits à vérifier">
+              {
+                <VStack gap={2} padding={3} className="overflow-auto">
+                  {!dossierId && accounts.length > 0 && (
+                    <Selector label="Compte bancaire du relevé" value={accountChoice} onChange={chooseAccount}
+                      placeholder="Choisir un compte" isDisabled={importing}
+                      options={[
+                        ...accounts.map(account => ({
+                          value: account.accountKey,
+                          label: [account.name, account.bankName, account.currency].filter(Boolean).join(" · "),
+                          icon: bankLogo(account.bankName),
+                        })),
+                        { value: automaticAccount, label: "Utiliser la référence du relevé" },
+                      ]} />
+                  )}
+                  {accountMismatch && <Text type="supporting">
+                    La référence ou la devise détectée diffère du compte choisi au départ. Vérifiez le relevé et confirmez son compte.
+                  </Text>}
+                  <Text weight="semibold">Solde de clôture</Text>
+                  <HStack gap={2} wrap="wrap" vAlign="end">
+                    {!dossierId && !assignedAccount && <>
+                      <TextInput label="Banque" value={statement.bankName} isDisabled={importing}
+                        onChange={value => updateStatement("bankName", value)} />
+                      <TextInput label="Référence du compte" value={statement.accountReference} isDisabled={importing}
+                        onChange={value => updateStatement("accountReference", value)} />
+                      <TextInput label="Devise" value={statement.currency} isDisabled={importing}
+                        onChange={value => updateStatement("currency", value)} />
+                    </>}
+                    <TextInput label="Solde d’ouverture" value={statement.openingBalance} inputMode="decimal"
+                      isDisabled={importing} onChange={value => updateStatement("openingBalance", value)} />
+                    <TextInput label="Solde de clôture" value={statement.closingBalance} inputMode="decimal"
+                      isDisabled={importing} onChange={value => updateStatement("closingBalance", value)} />
+                    <DateInput label="Date de clôture" value={(statement.closingDate || undefined) as ISODateString | undefined}
+                      max={today} isDisabled={importing} onChange={value => updateStatement("closingDate", value ?? "")} />
+                  </HStack>
+                  {!dossierId && !canSaveBalance && <Text type="supporting">
+                    {assignedAccount ? "Renseignez le montant et la date de clôture pour afficher le solde."
+                      : "Vérifiez la référence, la devise, le montant et la date du relevé pour enregistrer le solde."}
+                  </Text>}
+                  {verificationMessage && <Text type="supporting">{verificationMessage}</Text>}
+                  {currency && currency !== "MAD" && <Text type="supporting">Le relevé doit être en dirhams marocains (MAD).</Text>}
+                  <TextInput label={resolutionRequired ? "Motif de correction (obligatoire)" : "Motif de correction (facultatif)"}
+                    value={resolutionNote} isDisabled={importing}
+                    onChange={setResolutionNote} />
+                </VStack>
+              }
               {/* Summary header */}
-              <div className="px-5 py-3 bg-[#FAFAF6] border-b border-[rgba(0,0,0,0.07)] flex-shrink-0">
+              <div className="px-5 py-3 bg-[#FFFFFF] border-b border-[rgba(0,0,0,0.07)] flex-shrink-0">
                 <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-[12px]">
                   <span className="font-semibold text-[#1A1A2E]">
-                    {transactions.length} transactions extraites
+                    {transactions.length} mouvements extraits
                   </span>
                   <span className="text-[#DC2626]">
-                    {transactions.filter((t) => t.amount < 0).length} dépenses
+                    {transactions.filter((t) => t.amount < 0).length} sorties
                     {" "}(−{fmt(transactions.filter((t) => t.amount < 0).reduce((s, t) => s + Math.abs(t.amount), 0))})
                   </span>
                   <span className="text-[#059669]">
-                    {transactions.filter((t) => t.amount > 0).length} revenus
+                    {transactions.filter((t) => t.amount > 0).length} entrées
                     {" "}(+{fmt(transactions.filter((t) => t.amount > 0).reduce((s, t) => s + t.amount, 0))})
                   </span>
-                  <span className="ml-auto font-medium text-[#C8924A]">
+                  <span className="ml-auto font-medium text-gold">
                     {selectedTxs.length} sélectionnées
                   </span>
                 </div>
@@ -853,7 +1054,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
               {/* Duplicate warning */}
               {dupCount > 0 && (
                 <div className="mx-5 mt-3 flex-shrink-0 bg-[#FEF3C7] border border-[#FDE68A] rounded-lg px-3.5 py-2.5 text-[12px] text-[#92400E] flex items-center gap-1.5">
-                  <AlertTriangle size={14} className="flex-shrink-0" /> {dupCount} transaction{dupCount > 1 ? "s semblent" : " semble"} déjà exister dans votre journal — décochée{dupCount > 1 ? "s" : ""} automatiquement.
+                  <AlertTriangle size={14} className="flex-shrink-0" /> {dupCount} mouvement{dupCount > 1 ? "s semblent" : " semble"} déjà exister — décoché{dupCount > 1 ? "s" : ""} automatiquement.
                 </div>
               )}
 
@@ -868,7 +1069,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                     onChange={(e) => setSearch(e.target.value)}
                   />
                 </div>
-                <div className="flex items-center gap-1 overflow-hidden rounded-full bg-[#F3F4F6] p-1" role="group" aria-label="Filtrer les transactions">
+                <div className="flex items-center gap-1 overflow-hidden rounded-full bg-[#F3F4F6] p-1" role="group" aria-label="Filtrer les mouvements">
                   {(["all", "income", "expense"] as const).map((f) => {
                     const count = f === "all"
                       ? transactions.length
@@ -886,7 +1087,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                       aria-pressed={filter === f}
                       className={`flex min-h-8 items-center gap-1.5 rounded-full px-3 text-[11.5px] font-semibold transition-all ${filter === f ? activeClass : "text-[#6B7280] hover:bg-white/80 hover:text-[#374151]"}`}
                     >
-                      <span>{f === "all" ? "Tous" : f === "income" ? "Revenus" : "Dépenses"}</span>
+                      <span>{f === "all" ? "Tous" : f === "income" ? "Entrées" : "Sorties"}</span>
                       <span className={`rounded-full px-1.5 py-0.5 text-[9.5px] leading-none ${filter === f ? "bg-white/70" : "bg-white text-[#8A909B]"}`}>
                         {count.toLocaleString("fr-MA")}
                       </span>
@@ -897,7 +1098,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                 <div className="ml-auto flex gap-2">
                   <button
                     onClick={() => toggleAll(true)}
-                    className="text-[11px] text-[#6B7280] hover:text-[#C8924A]"
+                    className="text-[11px] text-[#6B7280] hover:text-gold"
                   >
                     Tout sélectionner
                   </button>
@@ -930,7 +1131,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                       <tr
                         key={tx._id}
                         className={`border-b border-[rgba(0,0,0,0.04)] transition-colors ${
-                          !tx.checked ? "opacity-50 bg-[#FAFAFA]" : "hover:bg-[#FAFAF6]"
+                          !tx.checked ? "opacity-50 bg-[#FAFAFA]" : "hover:bg-[#FFFFFF]"
                         } ${tx.isDuplicate ? "bg-[#FFFBEB]" : ""}`}
                       >
                         {/* Checkbox */}
@@ -939,7 +1140,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                             type="checkbox"
                             checked={tx.checked}
                             onChange={() => toggleOne(tx._id)}
-                            className="w-3.5 h-3.5 accent-[#C8924A]"
+                            className="w-3.5 h-3.5 accent-gold"
                           />
                         </td>
 
@@ -949,7 +1150,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                             type="date"
                             value={tx.date}
                             onChange={(e) => updateField(tx._id, "date", e.target.value)}
-                            className="w-[116px] rounded border border-transparent bg-transparent px-1 py-1 text-[11px] outline-none hover:border-black/10 focus:border-[#C8924A] focus:bg-white"
+                            className="w-[116px] rounded border border-transparent bg-transparent px-1 py-1 text-[11px] outline-none hover:border-black/10 focus:border-gold focus:bg-white"
                             aria-label={`Date de ${tx.description}`}
                           />
                           {tx.isDuplicate && (
@@ -996,7 +1197,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                             value={tx.reference ?? ""}
                             onChange={(e) => updateField(tx._id, "reference", e.target.value)}
                             placeholder="—"
-                            className="w-full rounded border border-transparent bg-transparent px-1 py-1 text-[11px] text-[#6B7280] outline-none hover:border-black/10 focus:border-[#C8924A] focus:bg-white"
+                            className="w-full rounded border border-transparent bg-transparent px-1 py-1 text-[11px] text-[#6B7280] outline-none hover:border-black/10 focus:border-gold focus:bg-white"
                             aria-label={`Référence de ${tx.description}`}
                           />
                         </td>
@@ -1008,7 +1209,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                             step="0.01"
                             value={tx.amount}
                             onChange={(e) => updateAmount(tx._id, e.target.value)}
-                            className={`w-[112px] rounded border border-transparent bg-transparent px-1 py-1 text-right text-[11.5px] font-semibold outline-none hover:border-black/10 focus:border-[#C8924A] focus:bg-white ${tx.amount >= 0 ? "text-[#059669]" : "text-[#DC2626]"}`}
+                            className={`w-[112px] rounded border border-transparent bg-transparent px-1 py-1 text-right text-[11.5px] font-semibold outline-none hover:border-black/10 focus:border-gold focus:bg-white ${tx.amount >= 0 ? "text-[#059669]" : "text-[#DC2626]"}`}
                             aria-label={`Montant de ${tx.description}`}
                           />
                         </td>
@@ -1027,7 +1228,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                     {filteredTxs.length === 0 && (
                       <tr>
                         <td colSpan={7} className="text-center py-8 text-[#9CA3AF] text-[12px]">
-                          Aucune transaction correspondante
+                          Aucun mouvement correspondant
                         </td>
                       </tr>
                     )}
@@ -1038,7 +1239,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
               {/* Bottom bar */}
               <div className="px-4 py-3.5 border-t border-[rgba(0,0,0,0.08)] flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between flex-shrink-0 bg-white sm:px-5">
                 <div className="text-[12px] text-[#6B7280]">
-                  Sélection: <span className="font-semibold text-[#1A1A2E]">{selectedTxs.length}</span> transaction{selectedTxs.length !== 1 ? "s" : ""}
+                  Sélection: <span className="font-semibold text-[#1A1A2E]">{selectedTxs.length}</span> mouvement{selectedTxs.length !== 1 ? "s" : ""}
                   {selectedTxs.length > 0 && (
                     <span className="ml-2 text-[11.5px]">
                       <span className="text-[#059669]">+{fmt(totalIncome)}</span>
@@ -1048,17 +1249,18 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                   )}
                 </div>
                 <div className="flex gap-2 sm:justify-end">
-                  <button onClick={() => setStep(1)} className="btn btn-outline">
+                  <button onClick={() => setStep(1)} disabled={importing} className="workspace-action-outlined">
                     ← Retour
                   </button>
                   <button
                     onClick={doImport}
-                    disabled={selectedTxs.length === 0 || importing}
-                    className="btn btn-gold disabled:opacity-50 flex items-center gap-1.5"
+                    disabled={!canCommit || importing || checkingAccount}
+                    className="workspace-action-filled disabled:opacity-50 flex items-center gap-1.5"
                   >
                     {importing
                       ? <><Loader2 size={13} className="animate-spin" /> Importation...</>
-                      : `Importer ${selectedTxs.length} transaction${selectedTxs.length !== 1 ? "s" : ""} →`
+                      : selectedTxs.length === 0 ? "Enregistrer le solde du relevé"
+                        : `Importer ${selectedTxs.length} mouvement${selectedTxs.length !== 1 ? "s" : ""} →`
                     }
                   </button>
                 </div>
@@ -1077,10 +1279,11 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
 
               <div className="text-center">
                 <p className="text-[16px] font-bold text-[#1A1A2E]">
-                  {importedStats.total} transactions importées avec succès !
+                  {importedStats.total === 0 ? "Solde du relevé enregistré dans Trésorerie."
+                    : `${importedStats.total} mouvements importés avec succès !`}
                 </p>
-                <p className="mt-1 text-[11.5px] text-[#6B7280]">Confirmez chaque transaction dans la liste avant de créer son écriture comptable.</p>
-                {period && <p className="text-[12.5px] text-[#C8924A] font-medium mt-1">{period}</p>}
+                {importedStats.total > 0 && <p className="mt-1 text-[11.5px] text-[#6B7280]">Vérifiez chaque mouvement dans la liste avant de créer son écriture comptable.</p>}
+                {period && <p className="text-[12.5px] text-gold font-medium mt-1">{period}</p>}
                 {analysisUsage && (
                   <p className="mt-1 text-[10.5px] text-[#9CA3AF]">
                     Analyse IA : {analysisUsage.totalTokens.toLocaleString("fr-MA")} jetons · coût estimé ${analysisUsage.estimatedCostUsd.toFixed(2)} USD
@@ -1088,18 +1291,18 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                 )}
               </div>
 
-              <div className="bg-[#FAFAF6] rounded-xl border border-[rgba(0,0,0,0.08)] p-5 w-full max-w-sm flex flex-col gap-2.5">
+              <div className="bg-[#FFFFFF] rounded-xl border border-[rgba(0,0,0,0.08)] p-5 w-full max-w-sm flex flex-col gap-2.5">
                 <div className="flex justify-between text-[12.5px]">
-                  <span className="text-[#6B7280]">Dépenses</span>
+                  <span className="text-[#6B7280]">Sorties</span>
                   <span className="font-medium">
-                    {importedStats.expense} transactions
+                    {importedStats.expense} mouvement{importedStats.expense !== 1 ? "s" : ""}
                     <span className="text-[#DC2626] ml-1.5">−{fmt(importedStats.expenseAmt)}</span>
                   </span>
                 </div>
                 <div className="flex justify-between text-[12.5px]">
-                  <span className="text-[#6B7280]">Revenus</span>
+                  <span className="text-[#6B7280]">Entrées</span>
                   <span className="font-medium">
-                    {importedStats.income} transactions
+                    {importedStats.income} mouvement{importedStats.income !== 1 ? "s" : ""}
                     <span className="text-[#059669] ml-1.5">+{fmt(importedStats.incomeAmt)}</span>
                   </span>
                 </div>
@@ -1110,7 +1313,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                   </div>
                 )}
                 <div className="border-t border-[rgba(0,0,0,0.08)] pt-2.5 flex justify-between text-[12.5px]">
-                  <span className="font-semibold text-[#1A1A2E]">Solde net importé</span>
+                  <span className="font-semibold text-[#1A1A2E]">Variation nette importée</span>
                   <span className={`font-bold ${importedStats.incomeAmt - importedStats.expenseAmt >= 0 ? "text-[#059669]" : "text-[#DC2626]"}`}>
                     {importedStats.incomeAmt - importedStats.expenseAmt >= 0 ? "+" : "−"}
                     {fmt(Math.abs(importedStats.incomeAmt - importedStats.expenseAmt))}
@@ -1122,7 +1325,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
                 onClick={closeModal}
                 className="btn btn-gold px-8"
               >
-                Voir les transactions →
+                Voir les mouvements →
               </button>
             </div>
           )}
@@ -1143,7 +1346,7 @@ export default function BankImportModal({ open, onClose, userId, dossierId, onIm
             </div>
             <div className="flex gap-2">
               <button onClick={() => setLimitReached(null)} className="btn btn-outline flex-1 justify-center">Fermer</button>
-              <a href="/parametres" className="btn btn-gold flex-1 justify-center text-center">Voir l'abonnement →</a>
+              <SettingsLink href="/parametres?tab=abonnement" className="btn btn-gold flex-1 justify-center text-center">Voir l'abonnement →</SettingsLink>
             </div>
           </div>
         </div>

@@ -19,7 +19,7 @@ export default function Switch({
       aria-label={label}
       disabled={disabled}
       onClick={() => onCheckedChange(!checked)}
-      className="group inline-flex h-10 w-12 shrink-0 items-center justify-center bg-transparent outline-none transition-transform duration-150 active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-[#C8924A] focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
+      className="group inline-flex h-10 w-12 shrink-0 items-center justify-center bg-transparent outline-none transition-transform duration-150 active:scale-[0.97] focus-visible:ring-2 focus-visible:ring-gold focus-visible:ring-offset-2 disabled:cursor-not-allowed disabled:opacity-50 motion-reduce:transition-none"
     >
       <span
         aria-hidden="true"

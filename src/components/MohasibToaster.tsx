@@ -27,7 +27,7 @@ export default function MohasibToaster() {
         },
         loading: {
           className: "mohasib-toast mohasib-toast--loading",
-          iconTheme: { primary: "#C8924A", secondary: "#E9E5DC" },
+          iconTheme: { primary: "var(--gold)", secondary: "#E9E5DC" },
         },
       }}
     />

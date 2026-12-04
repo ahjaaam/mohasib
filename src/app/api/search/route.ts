@@ -45,6 +45,7 @@ export async function GET(request: NextRequest) {
   const invoicingOnly = context?.plan === "free";
 
   const query = searchableTerm(request.nextUrl.searchParams.get("q") ?? "");
+  const kind = request.nextUrl.searchParams.get("kind");
   if (query.length < 2) {
     return NextResponse.json({ results: [] });
   }
@@ -53,7 +54,6 @@ export async function GET(request: NextRequest) {
   const [
     clientResponse,
     invoiceResponse,
-    employeeResponse,
     transactionResponse,
     documentResponse,
     receiptResponse,
@@ -70,12 +70,6 @@ export async function GET(request: NextRequest) {
       .select("id,invoice_number,status,total,dossier_id,clients(name)")
       .or(`invoice_number.ilike.${pattern},notes.ilike.${pattern}`)
       .order("created_at", { ascending: false })
-      .limit(RESULT_LIMIT),
-    supabase
-      .from("employees")
-      .select("id,nom,prenom,matricule,cin,poste,departement,numero_cnss,dossier_id")
-      .or(`nom.ilike.${pattern},prenom.ilike.${pattern},matricule.ilike.${pattern},cin.ilike.${pattern},poste.ilike.${pattern},departement.ilike.${pattern},numero_cnss.ilike.${pattern}`)
-      .order("nom")
       .limit(RESULT_LIMIT),
     supabase
       .from("transactions")
@@ -132,17 +126,6 @@ export async function GET(request: NextRequest) {
     });
   }
 
-  for (const employee of employeeResponse.data ?? []) {
-    const fullName = `${employee.prenom ?? ""} ${employee.nom ?? ""}`.trim();
-    const details = [employee.poste, employee.departement, employee.matricule].filter(Boolean).join(" · ");
-    results.push({
-      id: employee.id,
-      kind: "employee",
-      label: fullName,
-      description: details || "Employé",
-      href: scopedHref(employee.dossier_id, "paie", { tab: "employes", search: fullName }),
-    });
-  }
 
   const supplierNames = new Set<string>();
   for (const transaction of transactionResponse.data ?? []) {
@@ -216,8 +199,9 @@ export async function GET(request: NextRequest) {
   const planVisibleResults = invoicingOnly
     ? results.filter((result) => result.kind === "client" || result.kind === "invoice")
     : results;
+  const matchingResults = kind ? planVisibleResults.filter((result) => result.kind === kind) : planVisibleResults;
   const deduplicated = Array.from(
-    new Map(planVisibleResults.map((result) => [`${result.kind}:${normalize(result.label)}:${result.href}`, result])).values()
+    new Map(matchingResults.map((result) => [`${result.kind}:${normalize(result.label)}:${result.href}`, result])).values()
   );
 
   return NextResponse.json(

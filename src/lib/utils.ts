@@ -21,7 +21,8 @@ export function generateInvoiceNumber(last: number): string {
 
 export const INVOICE_STATUS_LABELS: Record<string, string> = {
   draft: "Brouillon",
-  sent: "Envoyée",
+  // Legacy `sent` means issued and awaiting payment, not email delivery.
+  sent: "En attente",
   paid: "Payée",
   overdue: "En retard",
   cancelled: "Annulée",

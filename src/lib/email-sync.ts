@@ -1,7 +1,8 @@
 import "server-only";
 
+import { usableEmailToken } from "@/lib/email-access-token";
 import { createAdminClient } from "@/lib/supabase/admin";
-import { decodeTokenPayload, encodeTokenPayload, type EmailProvider } from "@/lib/email-oauth";
+import { encodeTokenPayload, type EmailProvider } from "@/lib/email-oauth";
 import { classifyDocumentBeforeOcr, extractWithFallback, isAmbiguousReceiptType } from "@/lib/ocr-engine";
 import { getMonthlyUsage, incrementUploadCount } from "@/lib/usage";
 import {
@@ -9,16 +10,6 @@ import {
   type EmailImportMode,
 } from "@/lib/email-document-filter";
 import { normalizeDocumentType, type DocumentType } from "@/lib/document-classification";
-
-type OAuthToken = {
-  access_token?: string;
-  refresh_token?: string;
-  expires_in?: number;
-  expires_at?: number;
-  stored_at?: number;
-  token_type?: string;
-  scope?: string;
-};
 
 type EmailAttachment = {
   provider: EmailProvider;
@@ -128,60 +119,6 @@ async function storeUnclassifiedEmailDocument(input: {
     });
   }
   return { status: "imported" };
-}
-
-function tokenExpired(token: OAuthToken) {
-  const expiresAt = token.expires_at
-    ?? (token.stored_at && token.expires_in ? token.stored_at + token.expires_in * 1000 : 0);
-  if (!expiresAt && token.refresh_token) return true;
-  return !token.access_token || (expiresAt > 0 && Date.now() >= expiresAt - 60_000);
-}
-
-async function refreshToken(provider: EmailProvider, token: OAuthToken) {
-  if (!token.refresh_token) throw new Error(`La connexion ${provider} doit être renouvelée.`);
-
-  const isGmail = provider === "gmail";
-  const clientId = isGmail
-    ? process.env.GOOGLE_CLIENT_ID || process.env.GMAIL_CLIENT_ID
-    : process.env.MICROSOFT_CLIENT_ID || process.env.OUTLOOK_CLIENT_ID;
-  const clientSecret = isGmail
-    ? process.env.GOOGLE_CLIENT_SECRET || process.env.GMAIL_CLIENT_SECRET
-    : process.env.MICROSOFT_CLIENT_SECRET || process.env.OUTLOOK_CLIENT_SECRET;
-  if (!clientId || !clientSecret) throw new Error(`Configuration ${provider} incomplète.`);
-
-  const response = await fetch(
-    isGmail
-      ? "https://oauth2.googleapis.com/token"
-      : "https://login.microsoftonline.com/common/oauth2/v2.0/token",
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/x-www-form-urlencoded" },
-      body: new URLSearchParams({
-        client_id: clientId,
-        client_secret: clientSecret,
-        refresh_token: token.refresh_token,
-        grant_type: "refresh_token",
-        ...(!isGmail ? { scope: "offline_access User.Read Mail.Read" } : {}),
-      }),
-    },
-  );
-  if (!response.ok) throw new Error(`Impossible de renouveler la connexion ${provider}.`);
-
-  const refreshed = await response.json() as OAuthToken;
-  return {
-    ...token,
-    ...refreshed,
-    refresh_token: refreshed.refresh_token || token.refresh_token,
-    stored_at: Date.now(),
-    expires_at: Date.now() + Number(refreshed.expires_in ?? 3600) * 1000,
-  };
-}
-
-async function usableToken(provider: EmailProvider, encoded: string) {
-  let token = decodeTokenPayload<OAuthToken>(encoded);
-  if (tokenExpired(token)) token = await refreshToken(provider, token);
-  if (!token.access_token) throw new Error(`Jeton ${provider} invalide.`);
-  return token;
 }
 
 function gmailHeader(headers: Array<{ name?: string; value?: string }> | undefined, name: string) {
@@ -325,7 +262,7 @@ export async function syncCompanyEmail(
 
   const encoded = company[tokenColumn] as string | null;
   if (!encoded) throw new Error(`${provider === "gmail" ? "Gmail" : "Outlook"} n'est pas connecté.`);
-  const token = await usableToken(provider, encoded);
+  const token = await usableEmailToken(provider, encoded);
   const fetched = provider === "gmail"
     ? await fetchGmailAttachments(token.access_token!)
     : await fetchOutlookAttachments(token.access_token!);
@@ -468,7 +405,7 @@ export async function syncCompanyEmail(
     [tokenColumn]: encodeTokenPayload(token),
     [lastSyncColumn]: new Date().toISOString(),
     [importCountColumn]: Number(company[importCountColumn] ?? 0) + imported,
-  }).eq("id", companyId);
+  }).eq("id", companyId).eq(tokenColumn, encoded);
 
   return {
     messagesScanned: fetched.messagesScanned,
@@ -499,7 +436,7 @@ export async function syncDossierEmail(
 
   const encoded = dossier[tokenColumn] as string | null;
   if (!encoded) throw new Error(`${provider === "gmail" ? "Gmail" : "Outlook"} n'est pas connecté.`);
-  const token = await usableToken(provider, encoded);
+  const token = await usableEmailToken(provider, encoded);
   const fetched = provider === "gmail"
     ? await fetchGmailAttachments(token.access_token!)
     : await fetchOutlookAttachments(token.access_token!);
@@ -653,7 +590,7 @@ export async function syncDossierEmail(
     [tokenColumn]: encodeTokenPayload(token),
     [lastSyncColumn]: new Date().toISOString(),
     [importCountColumn]: Number(dossier[importCountColumn] ?? 0) + imported,
-  }).eq("id", dossierId);
+  }).eq("id", dossierId).eq(tokenColumn, encoded);
 
   return {
     messagesScanned: fetched.messagesScanned,

@@ -1,0 +1,60 @@
+import {beforeEach,afterEach,describe,it,expect,vi} from "vitest";
+const m=vi.hoisted(()=>({admin:vi.fn(),userDb:vi.fn(),owner:vi.fn(),can:vi.fn(),request:vi.fn(),list:vi.fn(),receivables:vi.fn(),audit:vi.fn()}));
+vi.mock("server-only",()=>({}));
+vi.mock("@/lib/supabase/admin",()=>({createAdminClient:m.admin}));vi.mock("@/lib/supabase/server",()=>({createClient:m.userDb}));
+vi.mock("@/lib/account-owner",()=>({resolveAccountOwnerId:m.owner}));vi.mock("@/lib/rbac",()=>({can:m.can}));
+vi.mock("@/lib/email-oauth",()=>({encodeTokenPayload:(v:any)=>`aes256gcm:${JSON.stringify(v)}`,decodeTokenPayload:(v:string)=>JSON.parse(v.slice(10))}));
+vi.mock("@/lib/customer-receivables.server",()=>({getCustomerReceivables:m.receivables}));vi.mock("@/lib/audit",()=>({logAudit:m.audit}));
+vi.mock("./manza-api.server",()=>({manzaRequest:m.request,manzaList:m.list}));
+import {ManzaError} from "./manza";
+import {manzaScope,manzaStatus,createManzaInvoiceLink,actOnManzaInvoice,enqueueManzaEvent,processManzaEvent,disconnectManza,connectManza} from "./manza.server";
+const scope={actorId:"actor",ownerId:"owner",companyId:"company",dossierId:null,key:"company:business"};
+let tables:Record<string,any[]>,rpcs:any[],saveFails:boolean;
+const invoice={id:"invoice",invoice_number:"F1",total:100,remaining:100,currency:"MAD",status:"sent"};
+function provider(reference:string){return{id:"remote-link",amount:"100.00",currency_code:"MAD",account:{id:"account"},payment_reference:reference,link_type:"single",status:"active",url:"https://ma.manza.dev/payment-link/test",paid_at:null,settled_at:null,payments_count:0,updated_at:"2026-11-04T10:00:00Z"};}
+function query(table:string){
+ let mode="select",patch:any,limit=Infinity;const conditions:Array<(r:any)=>boolean>=[];let orderKey:string|null=null;
+ const run=()=>{let rows=(tables[table]??=[]).filter(r=>conditions.every(c=>c(r)));if(orderKey)rows.sort((a,b)=>String(b[orderKey!]).localeCompare(String(a[orderKey!])));rows=rows.slice(0,limit);
+  if(mode==="update")rows.forEach(r=>Object.assign(r,structuredClone(patch)));
+  if(mode==="upsert"){const old=tables[table].find(r=>r.connection_id===patch.connection_id&&r.event_id===patch.event_id);if(old)return{data:[structuredClone(old)],error:null};mode="insert";}
+  if(mode==="insert"){rows=[{created_at:new Date().toISOString(),...structuredClone(patch)}];tables[table].push(...rows);}return{data:structuredClone(rows),error:null};};
+ const q:any={select:()=>q,eq:(k:string,v:any)=>{conditions.push(r=>r[k]===v);return q;},is:(k:string,v:any)=>{conditions.push(r=>(r[k]??null)===v);return q;},in:(k:string,v:any[])=>{conditions.push(r=>v.includes(r[k]));return q;},or:()=>{conditions.push(r=>!r.locked_until||Date.parse(r.locked_until)<Date.now());return q;},order:(k:string)=>{orderKey=k;return q;},limit:(n:number)=>{limit=n;return q;},update:(v:any)=>{mode="update";patch=v;return q;},insert:(v:any)=>{mode="insert";patch=v;return q;},upsert:(v:any)=>{mode="upsert";patch=v;return q;},maybeSingle:async()=>{const r=run();return{...r,data:r.data[0]??null};},single:async()=>{const r=run();return{...r,data:r.data[0]??null};},then:(resolve:any)=>Promise.resolve(run()).then(resolve)};return q;
+}
+beforeEach(()=>{
+ vi.clearAllMocks();saveFails=false;rpcs=[];
+ tables={companies:[{id:"company",user_id:"owner"}],dossiers:[{id:"dossier",fiduciaire_user_id:"owner"}],user_memberships:[],manza_connections:[{id:"connection",scope_key:scope.key,owner_id:"owner",company_id:"company",dossier_id:null,mode:"sandbox",api_origin:"https://ma.manza.dev",entity_id:"entity",entity_name:"Atlas",account_id:"account",account_name:"Compte",enabled:true,credentials_encrypted:'aes256gcm:{"api_key":"private-key"}',webhook_secret_encrypted:'aes256gcm:{"secret":"private-hook"}'}],manza_invoice_links:[],manza_webhook_events:[]};
+ m.owner.mockResolvedValue("owner");m.can.mockResolvedValue(true);m.userDb.mockResolvedValue({auth:{getUser:async()=>({data:{user:{id:"actor"}}})}});m.audit.mockResolvedValue(undefined);m.receivables.mockResolvedValue({status:"ok",invoices:[{...invoice}]});
+ m.admin.mockReturnValue({from:query,rpc:async(name:string,args:any)=>{rpcs.push({name,args});const l=tables.manza_invoice_links.find(r=>r.id===args.p_link);if(saveFails)return{error:{}};
+  if(name==="manza_update_link"){const c=tables.manza_connections.find(r=>r.id===l?.connection_id);if(!c?.enabled||c.lease_token!==args.p_lease)return{error:{}};Object.assign(l,args.p_data,{checked_at:new Date().toISOString()});return{error:null};}
+  if(name==="confirm_manza_invoice_payment"){l.recorded_payment_id??="payment";return{error:null,data:{payment_id:l.recorded_payment_id,amount:l.amount}};}return{error:null};}});
+ m.request.mockImplementation(async(_origin:string,_key:string,path:string,body:any)=>{if(path==="/payment_links")return provider(body.payment_reference);const local=tables.manza_invoice_links[0];return provider(local?.reference ?? "reference");});m.list.mockResolvedValue([]);
+});
+afterEach(()=>vi.unstubAllEnvs());
+describe("scoped Manza invoice collection",()=>{
+ it("checks actor permissions and portal scope before exposing a connection",async()=>{expect(await manzaScope(null)).toMatchObject(scope);m.can.mockResolvedValue(false);await expect(manzaScope(null,true)).rejects.toMatchObject({status:403});m.can.mockResolvedValue(true);tables.user_memberships=[{user_id:"actor",role_name:"client_portal",status:"active",dossier_id:"dossier"}];await expect(manzaScope(null)).rejects.toMatchObject({status:403});});
+ it("never returns stored keys or webhook secrets in public status",async()=>{expect(JSON.stringify(await manzaStatus(scope))).not.toContain("private");});
+ it("creates a single-use link for the verified balance and reuses it on retries",async()=>{const result=await createManzaInvoiceLink(scope,"invoice");expect(result).toMatchObject({amount:100,state:"active",mode:"sandbox"});await createManzaInvoiceLink(scope,"invoice");expect(m.request.mock.calls.filter(c=>c[2]==="/payment_links")).toHaveLength(1);expect(m.request.mock.calls[0][3]).toMatchObject({amount:"100.00",link_type:"single",account_id:"account"});expect(tables.manza_invoice_links).toHaveLength(1);});
+ it("keeps interrupted creation uncertain and recovers the exact reference without a second POST",async()=>{m.request.mockRejectedValueOnce(new ManzaError("Lost response",503,true));await expect(createManzaInvoiceLink(scope,"invoice")).rejects.toThrow();expect(tables.manza_invoice_links[0].state).toBe("unknown");m.list.mockImplementation(async()=>[provider(tables.manza_invoice_links[0].reference)]);const result=await createManzaInvoiceLink(scope,"invoice");expect(result.state).toBe("active");expect(m.request.mock.calls.filter(c=>c[2]==="/payment_links")).toHaveLength(1);});
+ it("does not blindly retry a creation that cannot be found",async()=>{m.request.mockRejectedValueOnce(new ManzaError("Lost",503,true));await expect(createManzaInvoiceLink(scope,"invoice")).rejects.toThrow();await expect(createManzaInvoiceLink(scope,"invoice")).rejects.toThrow("Aucun second lien");expect(m.request).toHaveBeenCalledTimes(1);});
+ it("does not create another link after settlement awaiting reconciliation",async()=>{await createManzaInvoiceLink(scope,"invoice");const l=tables.manza_invoice_links[0];l.state="settled";m.request.mockResolvedValue({...provider(l.reference),status:"paid",paid_at:"2026-11-04T10:00:00Z",settled_at:"2026-11-04T11:00:00Z",payments_count:1});expect((await createManzaInvoiceLink(scope,"invoice")).state).toBe("settled");expect(m.request.mock.calls.filter(c=>c[2]==="/payment_links")).toHaveLength(1);});
+ it("refuses reuse if a manual payment or credit changed the balance",async()=>{await createManzaInvoiceLink(scope,"invoice");m.receivables.mockResolvedValue({status:"ok",invoices:[{...invoice,remaining:80}]});await expect(createManzaInvoiceLink(scope,"invoice")).rejects.toThrow("solde a changé");});
+ it("retains a recoverable local record when provider creation succeeded but storage failed",async()=>{saveFails=true;await expect(createManzaInvoiceLink(scope,"invoice")).rejects.toMatchObject({uncertain:true});expect(tables.manza_invoice_links).toHaveLength(1);expect(tables.manza_invoice_links[0].state).toBe("creating");});
+ it("prevents concurrent collection operations",async()=>{tables.manza_connections[0].locked_until=new Date(Date.now()+60000).toISOString();await expect(createManzaInvoiceLink(scope,"invoice")).rejects.toMatchObject({status:409});expect(m.request).not.toHaveBeenCalled();});
+ it("rejects accounting confirmation for sandbox or merely accepted payments",async()=>{await createManzaInvoiceLink(scope,"invoice");await expect(actOnManzaInvoice(scope,"invoice","record")).rejects.toThrow("test");expect(rpcs.some(r=>r.name==="confirm_manza_invoice_payment")).toBe(false);});
+ it("confirms a live settled receipt using immutable scope/link IDs only",async()=>{
+  vi.stubEnv("MANZA_LIVE_BASE_URL","https://ma.manza.dev");tables.manza_connections[0].mode="live";
+  await createManzaInvoiceLink(scope,"invoice");const l=tables.manza_invoice_links[0];
+  m.request.mockResolvedValue({...provider(l.reference),status:"paid",paid_at:"2026-11-04T10:00:00Z",settled_at:"2026-11-04T11:00:00Z",payments_count:1});
+  expect(await actOnManzaInvoice(scope,"invoice","record")).toMatchObject({recorded_payment_id:"payment"});
+  const call=rpcs.find(r=>r.name==="confirm_manza_invoice_payment");expect(call.args).toEqual({p_link:l.id,p_actor:"actor",p_owner:"owner",p_company:"company",p_dossier:null});expect(call.args).not.toHaveProperty("amount");
+ });
+ it("requires accounting permission and settled status for live confirmation",async()=>{
+  vi.stubEnv("MANZA_LIVE_BASE_URL","https://ma.manza.dev");tables.manza_connections[0].mode="live";
+  await createManzaInvoiceLink(scope,"invoice");m.can.mockImplementation(async(_ctx:any,resource:string)=>resource!=="accounting");
+  await expect(actOnManzaInvoice(scope,"invoice","record")).rejects.toMatchObject({status:403});
+  m.can.mockResolvedValue(true);await expect(actOnManzaInvoice(scope,"invoice","record")).rejects.toThrow("Attendez");expect(rpcs.some(r=>r.name==="confirm_manza_invoice_payment")).toBe(false);
+ });
+ it("queues events durably and refreshes provider truth without recording payments",async()=>{await createManzaInvoiceLink(scope,"invoice");const event={event:"payment_link.paid",data:{payment_link:{id:"remote-link",payment_reference:tables.manza_invoice_links[0].reference}}};await enqueueManzaEvent("connection","event-1",JSON.stringify(event),event);m.request.mockRejectedValueOnce(new Error("Unavailable"));await expect(processManzaEvent("connection","event-1")).rejects.toThrow();expect(tables.manza_webhook_events[0].completed_at).toBeUndefined();await processManzaEvent("connection","event-1");expect(tables.manza_webhook_events[0].completed_at).toBeTruthy();expect(rpcs.some(r=>r.name==="confirm_manza_invoice_payment")).toBe(false);await enqueueManzaEvent("connection","event-1",JSON.stringify(event),event);expect(tables.manza_webhook_events).toHaveLength(1);});
+ it("clears local credentials on disconnect while preserving existing link receipts",async()=>{await createManzaInvoiceLink(scope,"invoice");await disconnectManza(scope);expect(tables.manza_connections[0]).toMatchObject({enabled:false,credentials_encrypted:null,webhook_secret_encrypted:null});expect(tables.manza_invoice_links).toHaveLength(1);});
+ it("offers only verified MAD reception accounts and refuses connecting another scope's entity",async()=>{m.request.mockImplementation(async(_o:string,_k:string,path:string)=>path==="/entity"?{id:"entity",name:"Atlas"}:{});m.list.mockResolvedValue([{id:"account",name:"Compte",currency_code:"MAD",status:"open"},{id:"second",name:"Second",currency_code:"MAD",status:"open"}]);expect(await connectManza(scope,{mode:"sandbox",api_key:"private"},"https://mohasib.example")).toMatchObject({needs_account:true});tables.manza_connections[0].scope_key="another";await expect(connectManza(scope,{mode:"sandbox",api_key:"private",account_id:"account"},"https://mohasib.example")).rejects.toMatchObject({status:409});});
+});

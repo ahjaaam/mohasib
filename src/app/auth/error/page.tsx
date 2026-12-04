@@ -28,7 +28,7 @@ export default function AuthErrorPage() {
         </h1>
 
         <p style={{ fontSize: 14, color: "#6B7280", lineHeight: 1.6, margin: "0 0 28px" }}>
-          Votre lien de confirmation a peut-être expiré ou votre navigateur bloque la redirection.
+          La connexion n’a pas abouti. L’autorisation Google ou Microsoft a peut-être été annulée, ou votre lien de confirmation a expiré.
         </p>
 
         <div style={{

@@ -1,0 +1,9 @@
+.workspace main h1 { font-size: 1.5rem; line-height: 2rem; letter-spacing: -0.025em; }
+.workspace main h2 { font-size: .875rem; line-height: 1.4rem; }
+.workspace main section { border-radius: .75rem; }
+.workspace main table { font-size: .75rem; line-height: 1.25rem; }
+.workspace main th { font-size: .6875rem; font-weight: 600; color: #64748b; }
+.workspace main th, .workspace main td { padding: .875rem; vertical-align: top; }
+.workspace main input:not([type='checkbox']), .workspace main select, .workspace main textarea { font-size: .75rem; min-height: 2.5rem; border-radius: .5rem; }
+.workspace :is(a, button, input, select, textarea, summary):focus-visible { outline: 2px solid #C8924A; outline-offset: 3px; }
+@media (prefers-reduced-motion: reduce) { .workspace * { transition: none !important; animation: none !important; } }

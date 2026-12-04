@@ -5,6 +5,6 @@ export async function POST() {
   const { response } = await requireAdminApi();
   if (response) return response;
   return NextResponse.json({
-    message: "Les anciens packages ont été retirés. Utilisez la configuration tarifaire Entreprise/Cabinet du compte.",
+    message: "Les anciens packages ont été retirés. Utilisez l’offre Gratuit, Essentiel, Business ou sur mesure du compte.",
   }, { status: 410 });
 }

@@ -2,7 +2,10 @@
 
 import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { CheckCircle2, ExternalLink, Link2, Loader2, X } from "lucide-react";
+import { CheckCircle2, ExternalLink, Link2, Loader2, Search, X } from "lucide-react";
+import { Button } from "@astryxdesign/core/Button";
+import { HStack } from "@astryxdesign/core/Stack";
+import { Text } from "@astryxdesign/core/Text";
 import type { Transaction } from "@/types";
 import { paymentRequestIdFor } from "@/lib/invoice-payment-client";
 
@@ -39,6 +42,8 @@ type AllocationData = {
   remaining: number;
   allocations: ExistingAllocation[];
   candidates: Candidate[];
+  suggested_document_id: string | null;
+  existing_payments?: { id: string; amount: number; reference: string | null; invoice_number: string }[];
 };
 
 function mad(value: number) {
@@ -52,11 +57,13 @@ function dateLabel(value: string | null | undefined) {
 export default function AllocateTransactionModal({
   transaction,
   dossierId,
+  startWithSearch = false,
   onClose,
   onSaved,
 }: {
   transaction: Transaction;
   dossierId?: string | null;
+  startWithSearch?: boolean;
   onClose: () => void;
   onSaved: () => void;
 }) {
@@ -65,42 +72,58 @@ export default function AllocateTransactionModal({
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const onSavedRef = useRef(onSaved);
+  const [showAllCandidates, setShowAllCandidates] = useState(false);
+  const [search, setSearch] = useState("");
+  const panelRef = useRef<HTMLElement>(null);
+  const searchRef = useRef<HTMLInputElement>(null);
+  const closeRef = useRef(onClose);
+
+  useEffect(() => { closeRef.current = onClose; }, [onClose]);
 
   useEffect(() => {
-    onSavedRef.current = onSaved;
-  }, [onSaved]);
+    const returnTarget = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    searchRef.current?.focus();
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") { closeRef.current(); return; }
+      const panel = panelRef.current;
+      if (event.key !== "Tab" || !panel) return;
+      const controls = Array.from(panel.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), [tabindex="0"]',
+      ));
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (event.shiftKey && (document.activeElement === first || !panel.contains(document.activeElement))) {
+        event.preventDefault(); last?.focus();
+      } else if (!event.shiftKey && (document.activeElement === last || !panel.contains(document.activeElement))) {
+        event.preventDefault(); first?.focus();
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      if (returnTarget?.isConnected) returnTarget.focus();
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
     setLoading(true);
+    setError(null);
+    setData(null);
+    setAmounts({});
+    setSearch("");
     async function load() {
       try {
-        const autoMatchResponse = await fetch("/api/payment-allocations/auto-match", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ transaction_ids: [transaction.id] }),
-        });
-        if (autoMatchResponse.ok) {
-          const autoMatchResult = await autoMatchResponse.json();
-          if (Number(autoMatchResult.matched ?? 0) > 0) onSavedRef.current();
-        }
         const response = await fetch(
-          `/api/payment-allocations?transaction_id=${encodeURIComponent(transaction.id)}`,
+          `/api/payment-allocations?transaction_id=${encodeURIComponent(transaction.id)}&include_existing_payments=1`,
         );
         const payload = await response.json();
         if (!response.ok) throw new Error(payload.error || "Impossible de charger les documents.");
         if (!active) return;
         const allocationData = payload as AllocationData;
         setData(allocationData);
-        const best = allocationData.candidates[0];
-        if (
-          allocationData.remaining > 0
-          && best?.score >= 90
-          && Math.abs(best.remaining - allocationData.remaining) <= 0.01
-        ) {
-          setAmounts({ [best.document_id]: allocationData.remaining.toFixed(2) });
-        }
+        setAmounts({});
+        setShowAllCandidates(startWithSearch || !allocationData.suggested_document_id);
       } catch (reason: any) {
         if (active) setError(reason.message);
       } finally {
@@ -109,7 +132,7 @@ export default function AllocateTransactionModal({
     }
     load();
     return () => { active = false; };
-  }, [transaction.id]);
+  }, [transaction.id, startWithSearch]);
 
   const selected = useMemo(() => {
     if (!data) return [];
@@ -128,6 +151,22 @@ export default function AllocateTransactionModal({
   const afterAllocation = Math.max(remainingCents - totalCents, 0) / 100;
   const invalid = selected.some(item => cents(item.amount) > cents(item.remaining))
     || totalCents > remainingCents;
+  const suggestedCandidate = data?.candidates.find(
+    candidate => candidate.document_id === data.suggested_document_id,
+  ) ?? null;
+  const searchQuery = search.trim().normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("fr");
+  const showingSuggestion = Boolean(suggestedCandidate && !showAllCandidates && !searchQuery);
+  const visibleCandidates = data
+    ? searchQuery
+      ? data.candidates.filter(candidate => {
+        const text = [candidate.label, candidate.counterparty, candidate.document_date,
+          dateLabel(candidate.document_date), candidate.total, candidate.remaining,
+          mad(candidate.total), mad(candidate.remaining)]
+          .join(" ").normalize("NFD").replace(/[\u0300-\u036f]/g, "").toLocaleLowerCase("fr");
+        return searchQuery.split(/\s+/).every(term => text.includes(term));
+      })
+      : showingSuggestion && suggestedCandidate ? [suggestedCandidate] : data.candidates
+    : [];
 
   function toggle(candidate: Candidate) {
     setAmounts(current => {
@@ -147,17 +186,31 @@ export default function AllocateTransactionModal({
     });
   }
 
+  function dismissSuggestion() {
+    if (data?.suggested_document_id) {
+      setAmounts(current => {
+        const next = { ...current };
+        delete next[data.suggested_document_id!];
+        return next;
+      });
+    }
+    setShowAllCandidates(true);
+  }
+
   const allocationAttempt = useRef<{ payload: string; id: string } | null>(null);
 
-  async function save() {
-    if (!data || selected.length === 0 || invalid) return;
+  async function save(existingPaymentId?: string) {
+    if (!data || saving || (!existingPaymentId && (selected.length === 0 || invalid))) return;
     setSaving(true);
     setError(null);
     try {
       const response = await fetch("/api/payment-allocations", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
+        body: JSON.stringify(existingPaymentId ? {
+          transaction_id: transaction.id,
+          existing_payment_id: existingPaymentId,
+        } : {
           transaction_id: transaction.id,
           request_id: paymentRequestIdFor(allocationAttempt, [transaction.id, JSON.stringify(selected)]),
           allocations: selected.map(item => ({
@@ -180,38 +233,45 @@ export default function AllocateTransactionModal({
 
   return (
     <div
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-5"
-      style={{ backgroundColor: "rgba(13,21,38,0.52)", backdropFilter: "blur(4px)" }}
+      className="fixed inset-0 z-[60] bg-black/30"
       onMouseDown={event => event.target === event.currentTarget && onClose()}
     >
-      <div className="flex max-h-[92vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl bg-white shadow-2xl">
-        <div className="flex items-start justify-between border-b border-black/5 px-5 py-4">
+      <aside ref={panelRef} role="dialog" aria-modal="true" aria-labelledby="allocation-panel-title" className="absolute inset-y-0 right-0 flex w-full max-w-xl flex-col bg-white shadow-2xl">
+        <div className="flex shrink-0 items-start justify-between border-b border-black/5 px-5 py-4">
           <div>
             <div className="flex items-center gap-2">
-              <Link2 size={17} className="text-[#C8924A]" />
-              <h2 className="text-[16px] font-bold text-[#1A1A2E]">Affecter la transaction</h2>
+              <Link2 size={17} className="text-gold" />
+              <h2 id="allocation-panel-title" className="text-[16px] font-bold text-[#1A1A2E]">Rapprocher le mouvement</h2>
             </div>
             <p className="mt-1 text-[11.5px] text-[#6B7280]">
               {dateLabel(transaction.date)} · {transaction.description}
             </p>
           </div>
-          <button onClick={onClose} className="rounded-lg p-1.5 text-[#9CA3AF] hover:bg-black/5 hover:text-[#1A1A2E]">
+          <button type="button" aria-label="Fermer le rapprochement" onClick={onClose} className="shrink-0 rounded-lg p-1.5 text-[#9CA3AF] hover:bg-black/5 hover:text-[#1A1A2E]">
             <X size={17} />
           </button>
         </div>
 
-        <div className="grid grid-cols-3 gap-px border-b border-black/5 bg-black/5">
-          <div className="bg-white px-4 py-3">
-            <div className="text-[10px] font-semibold uppercase tracking-wide text-[#9CA3AF]">Transaction</div>
+        <div className="grid shrink-0 grid-cols-3 gap-px border-b border-black/5 bg-black/5">
+          <div className="min-w-0 break-words bg-white px-3 py-3">
+            <div className="text-[10px] font-semibold uppercase tracking-wide text-[#9CA3AF]">Mouvement bancaire</div>
             <div className="mt-1 text-[14px] font-bold text-[#1A1A2E]">{mad(Math.abs(Number(transaction.amount)))}</div>
           </div>
-          <div className="bg-white px-4 py-3">
+          <div className="min-w-0 break-words bg-white px-3 py-3">
             <div className="text-[10px] font-semibold uppercase tracking-wide text-[#9CA3AF]">Déjà affecté</div>
             <div className="mt-1 text-[14px] font-bold text-[#6B7280]">{mad(data?.allocated_total ?? 0)}</div>
           </div>
-          <div className="bg-white px-4 py-3">
+          <div className="min-w-0 break-words bg-white px-3 py-3">
             <div className="text-[10px] font-semibold uppercase tracking-wide text-[#9CA3AF]">Reste à affecter</div>
-            <div className="mt-1 text-[14px] font-bold text-[#C8924A]">{mad(afterAllocation)}</div>
+            <div className="mt-1 text-[14px] font-bold text-gold">{mad(afterAllocation)}</div>
+          </div>
+        </div>
+
+        <div className="shrink-0 border-b border-black/5 px-5 py-3">
+          <div className="relative">
+            <Search size={15} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#9CA3AF]" />
+            <input ref={searchRef} type="search" autoComplete="off" aria-label="Rechercher une facture ou un document" placeholder="Facture, client, fournisseur, montant…" value={search} onChange={event => setSearch(event.target.value)} className="h-10 w-full rounded-lg border border-black/10 bg-[#F8F9FB] pl-9 pr-9 text-[12px] text-[#1A1A2E] focus:border-gold focus:bg-white focus:outline-none focus:ring-2 focus:ring-gold/20" />
+            {search && <button type="button" aria-label="Effacer la recherche" onClick={() => { setSearch(""); searchRef.current?.focus(); }} className="absolute right-1 top-1/2 -translate-y-1/2 rounded-md p-2 text-[#6B7280] hover:bg-black/5"><X size={13} /></button>}
           </div>
         </div>
 
@@ -256,52 +316,72 @@ export default function AllocateTransactionModal({
           {!loading && data && data.remaining <= 0.009 ? (
             <div className="rounded-xl border border-emerald-100 bg-emerald-50 px-4 py-8 text-center">
               <CheckCircle2 size={22} className="mx-auto text-emerald-600" />
-              <p className="mt-2 text-[13px] font-semibold text-emerald-800">Transaction entièrement affectée</p>
+              <p className="mt-2 text-[13px] font-semibold text-emerald-800">Mouvement entièrement affecté</p>
             </div>
           ) : null}
 
           {!loading && data && data.remaining > 0.009 ? (
             <section>
+              {!!data.existing_payments?.length && (
+                <section aria-label="Règlements déjà enregistrés" className="mb-4 space-y-2">
+                  <Text as="h3" type="label">Règlements déjà enregistrés</Text>
+                  <ul className="divide-y divide-astryx-border">
+                    {data.existing_payments.map(payment => (
+                      <li key={payment.id} className="py-2">
+                        <HStack gap={2} hAlign="between" vAlign="center" wrap="wrap">
+                          <Text type="supporting">{[payment.invoice_number, mad(payment.amount), payment.reference].filter(Boolean).join(" · ")}</Text>
+                          <Button label="Lier le règlement" variant="secondary" size="sm"
+                            isDisabled={saving} onClick={() => void save(payment.id)} />
+                        </HStack>
+                      </li>
+                    ))}
+                  </ul>
+                </section>
+              )}
+              <div className="mb-4 rounded-xl border border-blue-100 bg-blue-50/70 px-3.5 py-3 text-[11px] leading-relaxed text-blue-900">
+                Mohasib suggère des correspondances à partir du montant, de la référence, du tiers et de la date.
+                <strong className="ml-1">Aucun paiement n’est confirmé sans votre action.</strong>
+              </div>
               <div className="mb-2 flex items-end justify-between gap-3">
                 <div>
                   <h3 className="text-[10.5px] font-semibold uppercase tracking-wide text-[#6B7280]">
-                    {transaction.type === "income" ? "Factures client ouvertes" : "Documents fournisseur ouverts"}
+                    {showingSuggestion
+                      ? "Correspondance suggérée"
+                      : transaction.type === "income"
+                        ? "Factures client ouvertes"
+                        : "Documents fournisseur ouverts"}
                   </h3>
                   <p className="mt-0.5 text-[10.5px] text-[#9CA3AF]">
-                    Sélectionnez un ou plusieurs documents et répartissez le montant.
+                    Vérifiez les raisons, puis confirmez ou choisissez un autre document.
                   </p>
                 </div>
-                <span className="text-[10.5px] text-[#9CA3AF]">{data.candidates.length} document(s)</span>
+                <span className="text-[10.5px] text-[#9CA3AF]">{visibleCandidates.length} document(s){searchQuery ? ` sur ${data.candidates.length}` : ""}</span>
               </div>
 
-              {data.candidates.length === 0 ? (
+              {visibleCandidates.length === 0 ? (
                 <div className="rounded-xl border border-dashed border-black/10 px-4 py-10 text-center text-[12px] text-[#6B7280]">
-                  Aucun document ouvert compatible avec cette transaction.
+                  {searchQuery ? "Aucun document ne correspond à votre recherche." : "Aucun document ouvert compatible avec cette transaction."}
                 </div>
               ) : (
                 <div className="divide-y divide-black/5 overflow-hidden rounded-xl border border-black/10">
-                  {data.candidates.map(candidate => {
+                  {visibleCandidates.map(candidate => {
                     const value = amounts[candidate.document_id] ?? "";
                     const checked = Number(value) > 0;
                     return (
-                      <div key={candidate.document_id} className={`grid items-center gap-3 px-3.5 py-3 sm:grid-cols-[28px_1fr_145px] ${checked ? "bg-[#FFF9EF]" : "bg-white"}`}>
+                      <div key={candidate.document_id} className={`grid items-center gap-3 px-3.5 py-3 grid-cols-[20px_minmax(0,1fr)] sm:grid-cols-[20px_minmax(0,1fr)_115px] ${checked ? "bg-[#FFF9EF]" : "bg-white"}`}>
                         <input
                           type="checkbox"
+                          aria-label={`Sélectionner ${candidate.label}`}
                           checked={checked}
                           onChange={() => toggle(candidate)}
-                          className="h-4 w-4 accent-[#C8924A]"
+                          className="h-4 w-4 accent-gold"
                         />
                         <button type="button" onClick={() => toggle(candidate)} className="min-w-0 text-left">
                           <div className="flex flex-wrap items-center gap-1.5">
                             <span className="text-[12px] font-semibold text-[#1A1A2E]">{candidate.label}</span>
-                            {candidate.score >= 90 && (
+                            {candidate.document_id === data.suggested_document_id && (
                               <span className="rounded-full bg-emerald-50 px-1.5 py-0.5 text-[9px] font-bold text-emerald-700">
-                                Correspondance forte
-                              </span>
-                            )}
-                            {candidate.score >= 60 && candidate.score < 90 && (
-                              <span className="rounded-full bg-amber-50 px-1.5 py-0.5 text-[9px] font-bold text-amber-700">
-                                Correspondance probable
+                                Correspondance suggérée
                               </span>
                             )}
                           </div>
@@ -312,11 +392,12 @@ export default function AllocateTransactionModal({
                             <div className="mt-1 text-[9.5px] text-[#9CA3AF]">{candidate.evidence.join(" · ")}</div>
                           )}
                         </button>
-                        <div>
-                          <label className="mb-1 block text-[9.5px] font-medium uppercase tracking-wide text-[#9CA3AF]">
+                        <div className="col-start-2 sm:col-start-auto">
+                          <label htmlFor={`allocation-amount-${candidate.document_id}`} className="mb-1 block text-[9.5px] font-medium uppercase tracking-wide text-[#9CA3AF]">
                             Montant affecté
                           </label>
                           <input
+                            id={`allocation-amount-${candidate.document_id}`}
                             type="number"
                             min="0"
                             max={Math.min(candidate.remaining, data.remaining)}
@@ -335,11 +416,23 @@ export default function AllocateTransactionModal({
                   })}
                 </div>
               )}
+              {showingSuggestion && (
+                <div className="mt-3 flex flex-wrap gap-x-4 gap-y-2">
+                  {data.candidates.length > 1 && (
+                    <button type="button" onClick={() => setShowAllCandidates(true)} className="text-[11px] font-semibold text-[#8A5D20] hover:underline">
+                      Choisir un autre document
+                    </button>
+                  )}
+                  <button type="button" onClick={dismissSuggestion} className="text-[11px] font-semibold text-[#6B7280] hover:text-[#1A1A2E] hover:underline">
+                    Ignorer cette suggestion
+                  </button>
+                </div>
+              )}
             </section>
           ) : null}
 
           {error && (
-            <div className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-[11.5px] text-red-700">{error}</div>
+            <div role="alert" className="mt-4 rounded-lg bg-red-50 px-3 py-2 text-[11.5px] text-red-700">{error}</div>
           )}
           {invalid && (
             <div className="mt-4 rounded-lg bg-amber-50 px-3 py-2 text-[11.5px] text-amber-800">
@@ -348,23 +441,23 @@ export default function AllocateTransactionModal({
           )}
         </div>
 
-        <div className="flex items-center justify-between gap-3 border-t border-black/5 bg-[#FAFAF8] px-5 py-3.5">
+        <div className="flex shrink-0 flex-col gap-3 border-t border-black/5 bg-[#FAFAF8] px-5 py-3.5">
           <div className="text-[11px] text-[#6B7280]">
             Sélectionné : <strong className="text-[#1A1A2E]">{mad(selectedTotal)}</strong>
           </div>
-          <div className="flex gap-2">
-            <button onClick={onClose} className="btn btn-outline">Fermer</button>
+          <div className="flex flex-col gap-2 sm:flex-row sm:justify-end">
+            <button onClick={onClose} className="btn btn-outline">Laisser non rapproché</button>
             <button
-              onClick={save}
+              onClick={() => void save()}
               disabled={saving || selected.length === 0 || invalid}
-              className="btn btn-gold flex items-center gap-1.5 disabled:opacity-50"
+              className="btn btn-gold flex items-center justify-center gap-1.5 disabled:opacity-50"
             >
               {saving && <Loader2 size={13} className="animate-spin" />}
-              Confirmer l’affectation
+              Confirmer le rapprochement
             </button>
           </div>
         </div>
-      </div>
+      </aside>
     </div>
   );
 }

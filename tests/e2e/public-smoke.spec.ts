@@ -6,7 +6,8 @@ test("public pages and authentication entry points render", async ({ page }) => 
   await expect(page.locator("body")).toContainText(/comptab|factur|Mohasib/i);
 
   await page.goto("/tarifs");
-  await expect(page.locator("body")).toContainText(/tarif|plan|essai/i);
+  await expect(page).toHaveURL(/\/$/);
+  await expect(page.locator('a[href="/tarifs"], a[href="/a-propos"]')).toHaveCount(0);
 
   await page.goto("/auth/login");
   await expect(page.getByRole("textbox", { name: /e-?mail/i })).toBeVisible();

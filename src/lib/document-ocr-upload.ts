@@ -126,7 +126,7 @@ export async function handleDocumentOcrUpload(req: NextRequest, section: OcrSect
     return NextResponse.json({
       receipt,
       quarantined: true,
-      message: "Le document n’a pas pu être classé avec fiabilité. Il a été placé dans Documents à classer.",
+      message: "Le document n’a pas pu être classé avec fiabilité. Une tâche de vérification a été ajoutée à À faire ensuite.",
     }, { status: 202 });
   }
 
@@ -137,7 +137,7 @@ export async function handleDocumentOcrUpload(req: NextRequest, section: OcrSect
   if (effectiveClassification.section !== section) {
     await supabase.storage.from("receipts").remove([storagePath]).catch(() => undefined);
     const messages = {
-      bank_statements: "Ce document est un relevé bancaire. Importez-le depuis Transactions → Importer un relevé bancaire.",
+      bank_statements: "Ce document est un relevé bancaire. Importez-le depuis Transactions → Importer un relevé.",
       purchases: "Ce document est une pièce d’achat. Importez-le depuis Achats.",
       expense_notes: "Ce document est un justificatif de note de frais. Importez-le depuis Notes de frais.",
     } as const;

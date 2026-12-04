@@ -1,10 +1,11 @@
 import "server-only";
 import { Resend } from "resend";
 
-type LeadNotificationKind = "signup" | "demo" | "ticket";
+type LeadNotificationKind = "signup" | "demo" | "ticket" | "onboarding";
 
 type LeadNotificationInput = {
   kind: LeadNotificationKind;
+  idempotencyKey?: string;
   fullName?: string;
   email?: string;
   phone?: string;
@@ -43,15 +44,15 @@ export async function sendLeadNotification(input: LeadNotificationInput) {
 
   const isSignup = input.kind === "signup";
   const isTicket = input.kind === "ticket";
-  const title = isTicket ? `Nouveau ticket support : ${input.subject || "Sans sujet"}` : isSignup ? "Nouvelle inscription" : "Nouvelle demande de démo";
+  const title = input.kind === "onboarding" ? `Inscription interrompue : ${input.subject || "À reprendre"}` : isTicket ? `Nouveau ticket support : ${input.subject || "Sans sujet"}` : isSignup ? "Nouvelle inscription" : "Nouvelle demande de démo";
   const source = input.source || (isSignup ? "Inscription" : isTicket ? "Support rapide" : "Homepage");
 
-  await resend.emails.send({
+  const { error } = await resend.emails.send({
     from: process.env.RESEND_FROM_EMAIL || "Mohasib <noreply@mohasibai.com>",
     to,
     subject: `${title} — Mohasib AI`,
     html: `
-      <div style="font-family:Inter,Arial,sans-serif;background:#F8F8F5;padding:24px;">
+      <div style="font-family:'Plus Jakarta Sans',Arial,sans-serif;background:#F8F8F5;padding:24px;">
         <div style="max-width:560px;margin:0 auto;background:#FFFFFF;border:1px solid rgba(0,0,0,0.08);border-radius:14px;padding:24px;">
           <p style="margin:0 0 8px;color:#C8924A;font-size:12px;font-weight:700;letter-spacing:0.12em;text-transform:uppercase;">Mohasib AI</p>
           <h1 style="margin:0 0 16px;color:#0D1526;font-size:22px;">${escapeHtml(title)}</h1>
@@ -69,7 +70,8 @@ export async function sendLeadNotification(input: LeadNotificationInput) {
         </div>
       </div>
     `,
-  });
+  }, input.idempotencyKey ? { idempotencyKey: input.idempotencyKey } : undefined);
+  if (error) throw new Error(`Notification non envoyée : ${error.name}`);
 
   return { skipped: false };
 }

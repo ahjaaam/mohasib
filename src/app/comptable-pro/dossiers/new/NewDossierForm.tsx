@@ -6,7 +6,6 @@ import { createClient } from "@/lib/supabase/client";
 import toast from "react-hot-toast";
 import { Check, FolderPlus, ChevronRight, ChevronLeft } from "lucide-react";
 import { translateError } from "@/lib/errors";
-import { isMissingDatabaseColumn } from "@/lib/schema-compatibility";
 
 const FORMES = ["SARL", "SA", "SNC", "Auto-ent.", "GIE", "Association"];
 const REGIMES = [
@@ -24,9 +23,6 @@ interface FormData {
   cnss: string;
   regime_tva: string;
   taux_tva_defaut: string;
-  tva_tax_point: string;
-  payroll_amo_regime: string;
-  payroll_tfp_exempt: string;
   date_debut_exercice: string;
   capital_social: string;
   contact_nom: string;
@@ -40,8 +36,8 @@ interface FormData {
 
 const INITIAL: FormData = {
   raison_sociale: "", forme_juridique: "SARL", ice: "", if_fiscal: "", rc: "", cnss: "",
-  regime_tva: "mensuel", taux_tva_defaut: "20", tva_tax_point: "cash",
-  payroll_amo_regime: "standard", payroll_tfp_exempt: "false",
+  regime_tva: "mensuel", taux_tva_defaut: "20",
+
   date_debut_exercice: `${new Date().getFullYear()}-01-01`,
   capital_social: "0",
   contact_nom: "", contact_email: "", contact_phone: "",
@@ -110,9 +106,6 @@ export default function NewDossierForm() {
       cnss: form.cnss || null,
       regime_tva: form.regime_tva,
       taux_tva_defaut: parseFloat(form.taux_tva_defaut) || 20,
-      tva_tax_point: form.tva_tax_point,
-      payroll_amo_regime: form.payroll_amo_regime,
-      payroll_tfp_exempt: form.payroll_tfp_exempt === "true",
       date_debut_exercice: form.date_debut_exercice || null,
       capital_social: parseFloat(form.capital_social) || 0,
       contact_nom: form.contact_nom || null,
@@ -124,14 +117,7 @@ export default function NewDossierForm() {
       dettes_fournisseurs_initiales: parseFloat(form.dettes_fournisseurs_initiales) || 0,
       statut: "actif",
     };
-    let result = await supabase.from("dossiers").insert(payload).select().single();
-    const missingMigration104 = ["tva_tax_point", "payroll_amo_regime", "payroll_tfp_exempt"]
-      .some((column) => isMissingDatabaseColumn(result.error, "dossiers", column));
-    if (missingMigration104 && form.tva_tax_point === "cash" && form.payroll_amo_regime === "standard" && form.payroll_tfp_exempt === "false") {
-      const legacyPayload = Object.fromEntries(Object.entries(payload).filter(([key]) =>
-        !["tva_tax_point", "payroll_amo_regime", "payroll_tfp_exempt"].includes(key)));
-      result = await supabase.from("dossiers").insert(legacyPayload).select().single();
-    }
+    const result = await supabase.from("dossiers").insert(payload).select().single();
     const { data, error } = result;
     setSaving(false);
     if (error) { toast.error(translateError(error)); return; }
@@ -144,8 +130,8 @@ export default function NewDossierForm() {
     <div className="max-w-2xl mx-auto">
       {/* Header */}
       <div className="flex items-center gap-2.5 mb-5">
-        <div className="w-9 h-9 bg-[rgba(200,146,74,0.12)] flex items-center justify-center flex-shrink-0">
-          <FolderPlus size={18} className="text-[#C8924A]" />
+        <div className="w-9 h-9 rounded-xl bg-gold/[0.12] flex items-center justify-center flex-shrink-0">
+          <FolderPlus size={18} className="text-gold" />
         </div>
         <div>
           <h1 className="text-[18px] font-bold text-[#1A1A2E] leading-none">Nouveau dossier</h1>
@@ -160,11 +146,11 @@ export default function NewDossierForm() {
             <button
               onClick={() => setStep(i)}
               className={`flex items-center gap-2 text-[12px] font-medium transition-colors ${
-                i === step ? "text-[#C8924A]" : i < step ? "text-[#059669]" : "text-[#9CA3AF]"
+                i === step ? "text-gold" : i < step ? "text-[#059669]" : "text-[#9CA3AF]"
               }`}
             >
               <span className={`w-6 h-6 rounded-full flex items-center justify-center text-[11px] font-bold flex-shrink-0 ${
-                i < step ? "bg-[#059669] text-white" : i === step ? "bg-[#C8924A] text-white" : "bg-[#F3F4F6] text-[#9CA3AF]"
+                i < step ? "bg-[#059669] text-white" : i === step ? "bg-gold text-white" : "bg-[#F3F4F6] text-[#9CA3AF]"
               }`}>
                 {i < step ? <Check size={13} aria-hidden="true" /> : i + 1}
               </span>
@@ -212,7 +198,7 @@ export default function NewDossierForm() {
                     className={`flex-1 py-2 rounded-lg text-[12.5px] font-medium border transition-all ${
                       form.regime_tva === r.value
                         ? "bg-[#0D1526] text-white border-[#0D1526]"
-                        : "bg-white text-[#6B7280] border-[rgba(0,0,0,0.12)] hover:border-[#C8924A]"
+                        : "bg-white text-[#6B7280] border-[rgba(0,0,0,0.12)] hover:border-gold"
                     }`}>
                     {r.label}
                   </button>
@@ -229,27 +215,7 @@ export default function NewDossierForm() {
                 <option value="0">0%</option>
               </select>
             </div>
-            <div>
-              <label className="block text-[12px] font-medium text-[#374151] mb-1">Fait générateur TVA</label>
-              <select className="input" value={form.tva_tax_point} onChange={e => set("tva_tax_point", e.target.value)}>
-                <option value="cash">Encaissement (défaut légal)</option>
-                <option value="debit">Débit (option exercée)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[12px] font-medium text-[#374151] mb-1">Régime AMO employeur</label>
-              <select className="input" value={form.payroll_amo_regime} onChange={e => set("payroll_amo_regime", e.target.value)}>
-                <option value="standard">Standard</option>
-                <option value="solidarity_only">Solidarité 1,85 %</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[12px] font-medium text-[#374151] mb-1">Taxe de formation professionnelle</label>
-              <select className="input" value={form.payroll_tfp_exempt} onChange={e => set("payroll_tfp_exempt", e.target.value)}>
-                <option value="false">Assujetti</option>
-                <option value="true">Exonéré (justificatif requis)</option>
-              </select>
-            </div>
+            <p className="text-muted-foreground">La politique TVA est définie au niveau de la société, en attente de validation comptable.</p>
             <Field label="Date début d'exercice" value={form.date_debut_exercice} onChange={v => set("date_debut_exercice", v)} type="date" />
             <div>
               <label className="block text-[12px] font-medium text-[#374151] mb-1">Capital social (MAD)</label>

@@ -1,0 +1,25 @@
+.article { max-width: 708px; margin-inline: auto; padding: 0 24px 48px; font-size: 14px; line-height: 2.1; }
+.article p { margin: 0 0 16px; color: #6b7280; }
+.article .lead { color: #374151; font-size: 16px; }
+.section { margin-block-start: 32px; }
+.article h2 { margin: 0 0 12px; color: #111621; font-size: 18px; font-weight: 500; line-height: 1.8; }
+.cardTitle { margin: 0 0 8px; font-size: 14px; font-weight: 500; line-height: 1.4; letter-spacing: -.015em; }
+.article blockquote { margin: 20px 0 12px; padding: 8px 20px; border-inline-start: 2px solid #dcdcdc; color: #374151; font-size: 16px; line-height: 2; }
+.article .exampleNote { font-size: 12px; }
+.textLink, .back { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; color: #111621; font-size: 13px; text-decoration: underline; text-underline-offset: 4px; }
+.textLink:hover, .back:hover, .relatedLinks a:hover { color: #737373; }
+.textLink:focus-visible, .back:focus-visible, .relatedLinks a:focus-visible, .question summary:focus-visible { outline: 2px solid #171717; outline-offset: 4px; }
+.question { padding: 16px 0; border-top: 1px solid #dcdcdc; }
+.question summary { color: #374151; font-size: 13px; line-height: 1.8; cursor: pointer; }
+.question p { margin: 12px 0 0; }
+.contact, .related { margin-block-start: 32px; padding-block-start: 24px; border-block-start: 1px solid #dcdcdc; }
+.actions, .relatedLinks { display: flex; flex-wrap: wrap; gap: 8px 24px; }
+.relatedLinks a { display: inline-flex; align-items: center; min-height: 44px; color: #737373; font-size: 12px; text-decoration: underline; text-underline-offset: 4px; }
+.back { margin-top: 24px; color: #737373; font-size: 12px; }
+@media (max-width: 600px) {
+  .article { padding: 0 20px 32px; }
+  .section { margin-block-start: 24px; }
+  .article blockquote { padding-inline: 16px; }
+  .contact, .related { margin-block-start: 24px; }
+}
+.heroArtwork { display: block; width: 190px; height: auto; margin: 0 auto 24px; }

@@ -1,3 +1,4 @@
+
 export interface DashboardDeadline {
   id: string;
   title: string;
@@ -28,30 +29,27 @@ function toDateInput(date: Date) {
   return `${year}-${month}-${day}`;
 }
 
-function nextDayOfMonth(day: number, from: Date) {
-  const next = new Date(from.getFullYear(), from.getMonth(), day);
-  return next <= from ? new Date(from.getFullYear(), from.getMonth() + 1, day) : next;
+export function formatDateInTimeZone(date: Date, timeZone: string): string {
+  const parts = new Intl.DateTimeFormat("en", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+  }).formatToParts(date);
+  const value = (type: Intl.DateTimeFormatPartTypes) => parts.find(part => part.type === type)?.value;
+
+  return `${value("year")}-${value("month")}-${value("day")}`;
 }
 
-function nextLastDayOfMonth(from: Date) {
-  const next = new Date(from.getFullYear(), from.getMonth() + 1, 0);
-  return next <= from ? new Date(from.getFullYear(), from.getMonth() + 2, 0) : next;
+export function differenceInCalendarDays(date: Date, from: Date): number {
+  const dateUtc = Date.UTC(date.getFullYear(), date.getMonth(), date.getDate());
+  const fromUtc = Date.UTC(from.getFullYear(), from.getMonth(), from.getDate());
+
+  return Math.round((dateUtc - fromUtc) / 86400000);
 }
 
-function nextQuarterlyTvaDeadline(from: Date) {
-  const dueMonths = [0, 3, 6, 9];
-  for (let offset = 0; offset <= 12; offset += 1) {
-    const month = from.getMonth() + offset;
-    const normalizedMonth = month % 12;
-    if (!dueMonths.includes(normalizedMonth)) continue;
-    const year = from.getFullYear() + Math.floor(month / 12);
-    const candidate = new Date(year, normalizedMonth, 20);
-    if (candidate > from) return candidate;
-  }
-  return new Date(from.getFullYear() + 1, 0, 20);
-}
-
-export function getDefaultDashboardDeadlines(now = new Date(), options: DashboardDeadlineOptions = {}): DashboardDeadline[] {
+export function getDefaultDashboardDeadlines(now = new Date(), _options: DashboardDeadlineOptions = {}): DashboardDeadline[] {
+  void _options; // Retained for existing callers storing company VAT preferences.
   const isSchedule = [
     { month: 2, day: 31, quarter: 1 },
     { month: 5, day: 30, quarter: 2 },
@@ -70,9 +68,7 @@ export function getDefaultDashboardDeadlines(now = new Date(), options: Dashboar
   let professionalTaxDate = new Date(now.getFullYear(), 0, 31);
   if (professionalTaxDate <= now) professionalTaxDate = new Date(now.getFullYear() + 1, 0, 31);
 
-  const regime = options.tvaRegime?.toLowerCase() === "trimestriel" ? "trimestriel" : "mensuel";
   const deadlines: DashboardDeadline[] = [
-    { id: "cnss", title: "Déclaration CNSS mensuelle", date: toDateInput(nextLastDayOfMonth(now)), link: "https://www.cnss.ma", source: "automatic" },
     {
       id: "is-acompte",
       title: `Acompte IS — T${nextIs.quarter}`,
@@ -84,15 +80,6 @@ export function getDefaultDashboardDeadlines(now = new Date(), options: Dashboar
     { id: "taxe-pro", title: "Taxe professionnelle", date: toDateInput(professionalTaxDate), link: "https://tax.gov.ma", source: "automatic" },
   ];
 
-  if (options.tvaAssujetti !== false) {
-    deadlines.unshift({
-      id: "tva",
-      title: regime === "trimestriel" ? "Déclaration TVA trimestrielle" : "Déclaration TVA mensuelle",
-      date: toDateInput(regime === "trimestriel" ? nextQuarterlyTvaDeadline(now) : nextDayOfMonth(20, now)),
-      link: "https://tax.gov.ma",
-      source: "automatic",
-    });
-  }
 
   return deadlines;
 }

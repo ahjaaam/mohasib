@@ -39,13 +39,13 @@ export default function InvitationClient({ token, invitation, currentEmail }: Pr
   }
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#FAFAF6] p-5">
+    <main className="flex min-h-screen items-center justify-center bg-[#FFFFFF] p-5">
       <div className="w-full max-w-[480px] rounded-xl border border-black/[0.08] bg-white p-7 shadow-[0_18px_50px_rgba(13,21,38,0.08)]">
         <div className="flex h-11 w-11 items-center justify-center rounded-lg bg-[#C8924A]/10 text-[#C8924A]">
           <ShieldCheck size={22} />
         </div>
         <h1 className="mt-5 text-[22px] font-bold text-[#0D1526]">{invitation.accountName} vous invite à rejoindre Mohasib</h1>
-        <div className="mt-5 rounded-lg bg-[#FAFAF6] p-4 text-[13px]">
+        <div className="mt-5 rounded-lg bg-[#FFFFFF] p-4 text-[13px]">
           <p><span className="text-[#6B7280]">Rôle :</span> <strong>{invitation.roleLabel}</strong></p>
           <p className="mt-2"><span className="text-[#6B7280]">Accès :</span> <strong>{invitation.accessLabel}</strong></p>
           <p className="mt-2"><span className="text-[#6B7280]">Adresse invitée :</span> <strong>{invitation.email}</strong></p>

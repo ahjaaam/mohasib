@@ -36,7 +36,7 @@ export default async function InvitationPage({ params }: { params: Promise<{ tok
 
 function InvitationState({ title, text }: { title: string; text: string }) {
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#FAFAF6] p-5">
+    <main className="flex min-h-screen items-center justify-center bg-[#FFFFFF] p-5">
       <div className="max-w-md rounded-xl border border-black/[0.08] bg-white p-8 text-center">
         <h1 className="text-xl font-bold text-[#0D1526]">{title}</h1>
         <p className="mt-3 text-sm text-[#6B7280]">{text}</p>

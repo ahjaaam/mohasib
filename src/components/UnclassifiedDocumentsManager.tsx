@@ -1,6 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { useSearchParams } from "next/navigation";
 import { FileQuestion, Eye, Loader2, ReceiptText, ShoppingBag, Landmark, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
 import { createClient } from "@/lib/supabase/client";
@@ -12,6 +13,7 @@ type QuarantinedReceipt = Receipt & { file_name: string | null; mime_type: strin
 
 export default function UnclassifiedDocumentsManager({ dossierId }: { dossierId?: string }) {
   const supabase = createClient();
+  const requestedDocumentId = useSearchParams().get("document");
   const ownerId = useAccountOwnerId();
   const [documents, setDocuments] = useState<QuarantinedReceipt[]>([]);
   const [loading, setLoading] = useState(true);
@@ -31,12 +33,17 @@ export default function UnclassifiedDocumentsManager({ dossierId }: { dossierId?
       ? query.eq("dossier_id", dossierId)
       : query.eq("user_id", ownerId).is("dossier_id", null);
     const { data, error } = await query;
-    if (error) toast.error("Impossible de charger les documents à classer.");
+    if (error) toast.error("Impossible de charger les documents signalés.");
     setDocuments((data ?? []) as QuarantinedReceipt[]);
     setLoading(false);
   }, [dossierId, ownerId]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => { void load(); }, [load]);
+
+  useEffect(() => {
+    if (!requestedDocumentId || !documents.some((document) => document.id === requestedDocumentId)) return;
+    document.getElementById(`flagged-document-${requestedDocumentId}`)?.scrollIntoView({ block: "center" });
+  }, [documents, requestedDocumentId]);
 
   useEffect(() => {
     const handler = (event: Event) => {
@@ -83,7 +90,7 @@ export default function UnclassifiedDocumentsManager({ dossierId }: { dossierId?
   }
 
   async function remove(id: string) {
-    if (!window.confirm("Supprimer définitivement ce document à classer ?")) return;
+    if (!window.confirm("Supprimer définitivement ce document signalé ?")) return;
     setProcessingId(id);
     const response = await fetch(`/api/receipts/${id}`, { method: "DELETE" });
     setProcessingId(null);
@@ -116,7 +123,7 @@ export default function UnclassifiedDocumentsManager({ dossierId }: { dossierId?
           <FileQuestion size={18} />
         </div>
         <div>
-          <h1 className="text-[18px] font-bold leading-none text-[#1A1A2E]">Documents à classer</h1>
+          <h1 className="text-[18px] font-bold leading-none text-[#1A1A2E]">Vérification requise</h1>
           <p className="mt-1 text-[11.5px] text-[#8A909B]">Ces documents n’ont pas été classés automatiquement afin d’éviter une écriture dans la mauvaise section.</p>
         </div>
       </div>
@@ -125,8 +132,8 @@ export default function UnclassifiedDocumentsManager({ dossierId }: { dossierId?
         <div className="flex min-h-48 items-center justify-center text-[#8A909B]"><Loader2 className="animate-spin" size={22} /></div>
       ) : documents.length === 0 ? (
         <div className="rounded-xl border border-dashed border-black/15 bg-white px-6 py-14 text-center">
-          <FileQuestion className="mx-auto mb-3 text-[#C8924A]" size={30} />
-          <p className="text-[13px] font-semibold text-[#1A1A2E]">Aucun document à classer</p>
+          <FileQuestion className="mx-auto mb-3 text-gold" size={30} />
+          <p className="text-[13px] font-semibold text-[#1A1A2E]">Aucune vérification requise</p>
           <p className="mt-1 text-[11.5px] text-[#8A909B]">Tous les documents ont une destination confirmée.</p>
         </div>
       ) : (
@@ -134,14 +141,14 @@ export default function UnclassifiedDocumentsManager({ dossierId }: { dossierId?
           {documents.map(document => {
             const busy = processingId === document.id;
             return (
-              <article key={document.id} className="rounded-xl border border-black/10 bg-white p-4 shadow-sm">
+              <article id={`flagged-document-${document.id}`} key={document.id} className={`rounded-xl border bg-white p-4 shadow-sm ${requestedDocumentId === document.id ? "border-gold ring-2 ring-gold/15" : "border-black/10"}`}>
                 <div className="flex flex-col gap-3 lg:flex-row lg:items-center lg:justify-between">
                   <div className="min-w-0">
                     <p className="truncate text-[13px] font-semibold text-[#1A1A2E]">{document.file_name || "Document sans nom"}</p>
                     <p className="mt-1 text-[11px] text-[#8A909B]">
                       {document.ocr_data.classification_reason || "Le type du document n’a pas pu être déterminé avec fiabilité."}
                     </p>
-                    <a href={`/api/receipts/${document.id}/content`} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-[#C8924A] hover:underline">
+                    <a href={`/api/receipts/${document.id}/content`} target="_blank" rel="noreferrer" className="mt-2 inline-flex items-center gap-1 text-[11px] font-semibold text-gold hover:underline">
                       <Eye size={12} /> Vérifier le document
                     </a>
                   </div>

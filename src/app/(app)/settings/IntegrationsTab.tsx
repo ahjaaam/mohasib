@@ -1,23 +1,46 @@
 "use client";
 
-import { useState, useEffect, Suspense } from "react";
+import { Suspense, useEffect, useState } from "react";
 import { useSearchParams } from "next/navigation";
 import toast from "react-hot-toast";
-import { Loader2, Mail, CheckCircle2, Lock, Unplug, RefreshCw } from "lucide-react";
+import { Button } from "@astryxdesign/core/Button";
+import { Divider } from "@astryxdesign/core/Divider";
+import { Grid } from "@astryxdesign/core/Grid";
+import { HStack, VStack } from "@astryxdesign/core/Layout";
+import { Link } from "@astryxdesign/core/Link";
+import { Heading, Text } from "@astryxdesign/core/Text";
+import { InternationalizationProvider } from "@astryxdesign/core/i18n";
+import frenchMessages from "@astryxdesign/core/locales/fr-FR.generated.js";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import IntegrationCard, { IntegrationStatus } from "@/components/IntegrationCard";
+import ManzaIntegration from "@/components/ManzaIntegration";
+import YouCanIntegration from "@/components/YouCanIntegration";
 import GoogleDriveIcon from "@/components/GoogleDriveIcon";
+import { GmailLogo, OutlookLogo } from "@/components/IntegrationLogos";
+import { ROUTES } from "../../../lib/routes";
+import GoogleCalendarDeadlines from "./GoogleCalendarDeadlines";
+import GoogleBusinessIntegration from "./GoogleBusinessIntegration";
 
 interface Props {
+  showGoogleBusiness?: boolean;
   company: {
-    gmail_token_encrypted?: string | null;
+    gmail_connected?: boolean;
+    gmail_send_enabled?: boolean;
+    gmail_send_connected?: boolean;
+    gmail_send_email?: string | null;
     gmail_email?: string | null;
     gmail_last_sync?: string | null;
     gmail_import_count?: number | null;
-    outlook_token_encrypted?: string | null;
+    outlook_connected?: boolean;
+    outlook_send_enabled?: boolean;
+    outlook_send_connected?: boolean;
+    outlook_send_email?: string | null;
     outlook_email?: string | null;
     outlook_last_sync?: string | null;
     outlook_import_count?: number | null;
   };
   dossierId?: string;
+  onConnectionChange?: () => void;
 }
 
 function fmtRelative(iso: string | null | undefined): string {
@@ -31,30 +54,23 @@ function fmtRelative(iso: string | null | undefined): string {
   return `Il y a ${Math.floor(h / 24)} jour(s)`;
 }
 
-function StatusBadge({ connected, email }: { connected: boolean; email?: string | null }) {
-  if (!connected) {
-    return (
-      <span className="inline-flex items-center gap-1 text-[11px] text-[#6B7280] bg-[#F3F4F6] px-2 py-0.5 rounded-full">
-        Non connecté
-      </span>
-    );
-  }
-  return (
-    <span className="inline-flex items-center gap-1 text-[11px] text-[#059669] bg-[#ECFDF5] px-2 py-0.5 rounded-full font-medium">
-      <CheckCircle2 size={11} />
-      {email ?? "Connecté"}
-    </span>
-  );
-}
-
 // Isolated component so useSearchParams doesn't require Suspense on the whole page
 function OAuthFeedback() {
   const searchParams = useSearchParams();
   useEffect(() => {
     const success = searchParams.get("success");
     const error = searchParams.get("error");
-    if (success === "gmail") toast.success("Gmail connecté avec succès");
-    if (success === "outlook") toast.success("Outlook connecté avec succès");
+    const googleBusiness = searchParams.get("googleBusiness");
+    if (googleBusiness === "connected") toast.success("Google Business Profile connecté.");
+    if (googleBusiness === "failed") toast.error("Connexion à Google Business Profile échouée. Réessayez.");
+    if (googleBusiness === "unavailable") toast.error("Google Business Profile est en attente d’activation.");
+    if (googleBusiness === "already-connected") toast.error("Déconnectez d’abord le compte Google actuel.");
+    if (success === "youcan") toast.success("Boutique YouCan connectée. L’import des commandes va démarrer.");
+    if (error === "youcan_failed") toast.error("YouCan n’a pas pu être connecté. Vérifiez les autorisations puis réessayez.");
+    if (success === "gmail") toast.success("Gmail connecté pour la réception des documents");
+    if (success === "gmail_send") toast.success("Gmail connecté pour l’envoi des emails");
+    if (success === "outlook") toast.success("Outlook connecté pour la réception des documents");
+    if (success === "outlook_send") toast.success("Outlook connecté pour l’envoi des emails");
     if (success === "google_drive") toast.success("Google Drive connecté avec succès");
     if (error === "gmail_failed") toast.error("Connexion Gmail échouée. Réessayez.");
     if (error === "outlook_failed") toast.error("Connexion Outlook échouée. Réessayez.");
@@ -71,174 +87,233 @@ function OAuthFeedback() {
   return null;
 }
 
-export default function IntegrationsTab({ company, dossierId }: Props) {
-  const [gmailLoading, setGmailLoading] = useState(false);
-  const [outlookLoading, setOutlookLoading] = useState(false);
-  const [gmailSyncing, setGmailSyncing] = useState(false);
-  const [outlookSyncing, setOutlookSyncing] = useState(false);
+function reloadConnections() {
+  window.location.reload();
+}
 
-  const gmailConnected = !!company.gmail_token_encrypted;
-  const outlookConnected = !!company.outlook_token_encrypted;
-  const scopeBody = dossierId ? { dossierId } : {};
-  const gmailConnectHref = dossierId ? `/api/oauth/gmail/connect?dossierId=${dossierId}` : "/api/oauth/gmail/connect";
-  const outlookConnectHref = dossierId ? `/api/oauth/outlook/connect?dossierId=${dossierId}` : "/api/oauth/outlook/connect";
+function normalizeSearch(value: string) {
+  return value.trim().toLocaleLowerCase("fr").normalize("NFD").replace(/\p{Diacritic}/gu, "");
+}
 
-  async function disconnectGmail() {
-    if (!confirm("Déconnecter Gmail ? La synchronisation automatique sera désactivée.")) return;
-    setGmailLoading(true);
+const mailProviders = [
+  { id: "gmail", name: "Gmail", Logo: GmailLogo },
+  { id: "outlook", name: "Outlook", Logo: OutlookLogo },
+] as const;
+
+type MailProvider = (typeof mailProviders)[number];
+
+export default function IntegrationsTab({ company, dossierId, showGoogleBusiness = false, onConnectionChange = reloadConnections }: Props) {
+  const [query, setQuery] = useState("");
+  const terms = normalizeSearch(query).split(/\s+/);
+  const apps = [
+    ...mailProviders.map(provider => ({
+      id: provider.id,
+      keywords: `${provider.name} email messagerie réception envoi documents factures ${provider.id === "outlook" ? "Microsoft" : "Google"}`,
+      content: <MailboxCard company={company} provider={provider} dossierId={dossierId} onConnectionChange={onConnectionChange} />,
+    })),
+    ...(!dossierId ? [
+      { id: "drive", keywords: "Google Drive stockage sauvegarde archives documents", content: <GoogleDriveCard /> },
+      { id: "calendar", keywords: "Google Agenda Calendar calendrier événements échéances", content: <GoogleCalendarDeadlines /> },
+    ] : []),
+    { id: "youcan", keywords: "YouCan commerce boutique commandes ventes", content: <YouCanIntegration dossierId={dossierId} /> },
+    { id: "manza", keywords: "Manza Zazu paiements règlements factures", content: <ManzaIntegration dossierId={dossierId} /> },
+    ...(!dossierId && showGoogleBusiness ? [
+      { id: "business", keywords: "Google Business Profile établissement fiche avis", content: <GoogleBusinessIntegration /> },
+    ] : []),
+  ].map(app => ({ ...app, visible: terms.every(term => normalizeSearch(app.keywords).includes(term)) }));
+  const hasResults = apps.some(app => app.visible);
+  const hasMailResults = apps.some(app => app.visible && mailProviders.some(provider => provider.id === app.id));
+
+  return (
+    <InternationalizationProvider locale="fr-MA" messages={{ "fr-MA": frenchMessages }}>
+      <VStack gap={5}>
+        <Suspense fallback={null}><OAuthFeedback /></Suspense>
+        <HStack>
+          <TextInput
+            type="search" label="Rechercher une application" isLabelHidden
+            placeholder="Rechercher une application" startIcon="search" hasClear
+            autoComplete="off" value={query} onChange={setQuery}
+            containerClassName="w-full sm:max-w-sm"
+            onKeyDown={event => { if (event.key === "Escape") setQuery(""); }}
+          />
+        </HStack>
+        {!hasResults && (
+          <VStack gap={1} paddingBlock={4} role="status">
+            <Heading level={2} className="text-base">Aucune application trouvée</Heading>
+            <Text type="supporting">Essayez un autre nom ou recherchez par usage, comme « paiement ».</Text>
+          </VStack>
+        )}
+        <Grid columns={{ minWidth: 300, max: 3 }} gap={4} align="stretch">
+          {/* Keep each provider mounted so filtering preserves its settings and any active sync. */}
+          {apps.map(app => (
+            <section key={`${dossierId ?? "workspace"}-${app.id}`} id={`integration-${app.id}`} hidden={!app.visible} className="min-w-0">
+              <Suspense fallback={<Text type="supporting">Chargement de l’intégration…</Text>}>
+                {app.content}
+              </Suspense>
+            </section>
+          ))}
+        </Grid>
+        {hasMailResults && (
+          <VStack gap={1}>
+            <Text as="p" type="supporting">
+              Les factures reçues sont importées toutes les 15 minutes dans{" "}
+              <Link href={dossierId ? ROUTES.COMPTABLE_PRO_DOSSIER_ACHATS(dossierId) : ROUTES.INBOX}>Achats</Link>.
+            </Text>
+            <Text as="p" type="supporting">
+              Pour l’envoi, choisissez la même adresse que pour la réception, ou une autre. L’assistant vous demande de confirmer chaque envoi.
+            </Text>
+          </VStack>
+        )}
+      </VStack>
+    </InternationalizationProvider>
+  );
+}
+
+function MailboxCard({ company, provider: { id, name, Logo }, dossierId, onConnectionChange }: {
+  company: Props["company"];
+  provider: MailProvider;
+  dossierId?: string;
+  onConnectionChange: () => void;
+}) {
+  const receiving = !!company[`${id}_connected`];
+  const sending = !!company[`${id}_send_connected`];
+  const sendEnabled = !!company[`${id}_send_enabled`];
+  const receivingEmail = company[`${id}_email`];
+  const sendingEmail = company[`${id}_send_email`];
+  const sameEmail = sendingEmail && receivingEmail && sendingEmail.toLowerCase() === receivingEmail.toLowerCase();
+  const scope = dossierId ? { dossierId } : {};
+  const connectHref = `/api/oauth/${id}/connect${dossierId ? `?dossierId=${encodeURIComponent(dossierId)}` : ""}`;
+  const sendHref = `${connectHref}${dossierId ? "&" : "?"}purpose=send`;
+  const [busy, setBusy] = useState<"sync" | "receive" | "send" | null>(null);
+
+  async function disconnect(purpose: "receive" | "send") {
+    const prompt = purpose === "send"
+      ? `Déconnecter ${name} pour l’envoi ? La réception des documents reste connectée.`
+      : `Déconnecter ${name} pour la réception des documents ? L’adresse d’envoi reste connectée.`;
+    if (busy || !window.confirm(prompt)) return;
+    setBusy(purpose);
     try {
-      const res = await fetch("/api/oauth/gmail/disconnect", {
+      const response = await fetch(`/api/oauth/${id}/disconnect`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(scopeBody),
+        body: JSON.stringify(purpose === "send" ? { ...scope, purpose } : scope),
       });
-      if (!res.ok) throw new Error();
-      toast.success("Gmail déconnecté");
-      window.location.reload();
+      if (!response.ok) throw new Error();
+      toast.success(purpose === "send" ? "Adresse d’envoi déconnectée" : `${name} déconnecté`);
+      onConnectionChange();
     } catch {
       toast.error("Erreur lors de la déconnexion");
     } finally {
-      setGmailLoading(false);
+      setBusy(null);
     }
   }
 
-  async function disconnectOutlook() {
-    if (!confirm("Déconnecter Outlook ? La synchronisation automatique sera désactivée.")) return;
-    setOutlookLoading(true);
+  async function sync() {
+    if (busy) return;
+    setBusy("sync");
     try {
-      const res = await fetch("/api/oauth/outlook/disconnect", {
+      const response = await fetch(`/api/oauth/${id}/sync`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(scopeBody),
+        body: JSON.stringify(scope),
       });
-      if (!res.ok) throw new Error();
-      toast.success("Outlook déconnecté");
-      window.location.reload();
-    } catch {
-      toast.error("Erreur lors de la déconnexion");
+      const data = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(data.error || "Erreur de synchronisation");
+      if (id === "gmail") {
+        toast.success(data.messagesFound
+          ? `${data.messagesFound} email(s) trouvé(s) · ${data.imported ?? 0} document(s) importé(s)`
+          : `${data.messagesScanned ?? 0} email(s) vérifié(s), aucune facture trouvée`);
+      } else {
+        toast.success(data.imported
+          ? `${data.imported} document(s) importé(s) depuis Outlook`
+          : `${data.messagesScanned ?? 0} email(s) vérifié(s), ${data.attachmentsFound ?? 0} pièce(s) jointe(s) trouvée(s)`);
+      }
+      onConnectionChange();
+    } catch (error) {
+      toast.error(error instanceof Error ? error.message : "Erreur de synchronisation", { duration: 5000 });
     } finally {
-      setOutlookLoading(false);
-    }
-  }
-
-  async function syncGmail() {
-    setGmailSyncing(true);
-    try {
-      const res = await fetch("/api/oauth/gmail/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(scopeBody),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || "Erreur de synchronisation");
-      const found = json.messagesFound ?? 0;
-      const imp = json.imported ?? 0;
-      toast.success(
-        found === 0
-          ? `${json.messagesScanned ?? 0} email(s) vérifié(s), aucune facture trouvée`
-          : `${found} email(s) trouvé(s) — ${imp} document(s) importé(s)`
-      );
-      window.location.reload();
-    } catch (e: any) {
-      toast.error(e?.message ?? "Erreur de synchronisation", { duration: 5000 });
-    } finally {
-      setGmailSyncing(false);
-    }
-  }
-
-  async function syncOutlook() {
-    setOutlookSyncing(true);
-    try {
-      const res = await fetch("/api/oauth/outlook/sync", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(scopeBody),
-      });
-      const json = await res.json().catch(() => ({}));
-      if (!res.ok) throw new Error(json.error || "Erreur de synchronisation");
-      toast.success(
-        (json.imported ?? 0) > 0
-          ? `${json.imported} document(s) importé(s) depuis Outlook`
-          : `${json.messagesScanned ?? 0} email(s) vérifié(s), ${json.attachmentsFound ?? 0} pièce(s) jointe(s) trouvée(s)`,
-      );
-      window.location.reload();
-    } catch (e: any) {
-      toast.error(e?.message ?? "Erreur de synchronisation", { duration: 5000 });
-    } finally {
-      setOutlookSyncing(false);
+      setBusy(null);
     }
   }
 
   return (
-    <div className="flex flex-col gap-5">
-      <Suspense fallback={null}><OAuthFeedback /></Suspense>
-
-      {/* Privacy notice */}
-      <div className="bg-[#F0F9FF] border border-[#BAE6FD] rounded-xl px-4 py-3 text-[12px] text-[#0369A1] leading-relaxed">
-        <span className="font-semibold inline-flex items-center gap-1"><Lock size={13} /> Confidentialité :</span> Mohasib accède uniquement aux
-        emails contenant des factures ou reçus. Vos emails personnels ne sont jamais lus.
-        Vous pouvez déconnecter à tout moment.
-      </div>
-
-      {/* Gmail card */}
-      <EmailProviderCard
-        name="Gmail"
-        icon={<GmailIcon />}
-        connected={gmailConnected}
-        email={company.gmail_email}
-        lastSync={company.gmail_last_sync}
-        importCount={company.gmail_import_count}
-        connectHref={gmailConnectHref}
-        onDisconnect={disconnectGmail}
-        onSync={syncGmail}
-        disconnectLoading={gmailLoading}
-        syncLoading={gmailSyncing}
-      />
-
-      {!dossierId && <GoogleDriveCard />}
-
-      {/* Outlook card */}
-      <EmailProviderCard
-        name="Outlook"
-        icon={<OutlookIcon />}
-        connected={outlookConnected}
-        email={company.outlook_email}
-        lastSync={company.outlook_last_sync}
-        importCount={company.outlook_import_count}
-        connectHref={outlookConnectHref}
-        onDisconnect={disconnectOutlook}
-        onSync={syncOutlook}
-        disconnectLoading={outlookLoading}
-        syncLoading={outlookSyncing}
-      />
-
-      <p className="text-[11px] text-[#9CA3AF] px-0.5">
-        La synchronisation automatique s'exécute toutes les 15 minutes.
-        Les factures détectées apparaissent dans votre{" "}
-        <a href="/achats" className="underline hover:text-[#6B7280]">espace Achats</a>.
-      </p>
-    </div>
+    <IntegrationCard
+      name={name} icon={<Logo />}
+      description="Importez vos factures reçues et envoyez vos factures et relances."
+      state={receiving || (sending && sendEnabled) ? "connected" : sending ? "reconnect" : "disconnected"}
+    >
+      <VStack gap={3}>
+        <Divider />
+        <VStack gap={1}>
+          <HStack gap={1} hAlign="between" vAlign="center" wrap="wrap">
+            <Heading level={3} weight="medium" className="text-sm">Réception des documents</Heading>
+            <IntegrationStatus state={receiving ? "connected" : "disconnected"} />
+          </HStack>
+          {receivingEmail && receiving && <Text type="supporting">{receivingEmail}</Text>}
+          {receiving ? (
+            <>
+              <Text type="supporting">
+                Dernière synchronisation · {fmtRelative(company[`${id}_last_sync`])}<br />
+                Factures importées ce mois-ci · {company[`${id}_import_count`] ?? 0}
+              </Text>
+              <HStack gap={2} wrap="wrap">
+                <Button size="sm" label="Synchroniser" variant="secondary" isLoading={busy === "sync"}
+                  isDisabled={busy !== null && busy !== "sync"} onClick={() => void sync()} />
+                <Button size="sm" label="Déconnecter" aria-label={`Déconnecter ${name} pour la réception`}
+                  variant="secondary" isLoading={busy === "receive"} isDisabled={busy !== null && busy !== "receive"}
+                  onClick={() => void disconnect("receive")} />
+              </HStack>
+            </>
+          ) : (
+            <HStack>
+              <Button size="sm" variant="primary" label={`Connecter ${name}`} href={connectHref} />
+            </HStack>
+          )}
+        </VStack>
+        <Divider />
+        <VStack gap={1}>
+          <HStack gap={1} hAlign="between" vAlign="center" wrap="wrap">
+            <Heading level={3} weight="medium" className="text-sm">Envoi des emails</Heading>
+            <IntegrationStatus state={sending ? sendEnabled ? "connected" : "reconnect" : "disconnected"} />
+          </HStack>
+          {sendingEmail && sending && <Text type="supporting">{sendingEmail}</Text>}
+          {sameEmail && <Text type="supporting">Même adresse que pour la réception ; connexion d’envoi indépendante.</Text>}
+          <HStack gap={2} wrap="wrap">
+            <Button size="sm" variant="secondary" href={sendHref}
+              label={sending ? sendEnabled ? "Changer ou reconnecter l’adresse" : "Autoriser l’envoi" : `Connecter ${name} pour envoyer`} />
+            {sending && <Button size="sm" label="Déconnecter l’envoi" aria-label={`Déconnecter l’envoi ${name}`}
+              variant="secondary" isLoading={busy === "send"} isDisabled={busy !== null && busy !== "send"}
+              onClick={() => void disconnect("send")} />}
+          </HStack>
+        </VStack>
+      </VStack>
+    </IntegrationCard>
   );
 }
 
 function GoogleDriveCard() {
-  const [status, setStatus] = useState<{ connected: boolean; email: string | null; archives: unknown[] } | null>(null);
+  const [status, setStatus] = useState<{ connected: boolean; email: string | null } | null>(null);
+  const [failed, setFailed] = useState(false);
   const [disconnecting, setDisconnecting] = useState(false);
 
   useEffect(() => {
-    fetch("/api/google-drive/archives")
-      .then(async response => response.ok ? response.json() : Promise.reject())
-      .then(setStatus)
-      .catch(() => setStatus({ connected: false, email: null, archives: [] }));
+    const controller = new AbortController();
+    fetch("/api/google-drive/archives", { signal: controller.signal })
+      .then(async response => {
+        if (!response.ok) throw new Error();
+        setStatus(await response.json());
+      })
+      .catch(() => { if (!controller.signal.aborted) setFailed(true); });
+    return () => controller.abort();
   }, []);
 
   async function disconnect() {
-    if (!confirm("Déconnecter Google Drive ? Les fichiers resteront dans Drive, mais ne seront plus accessibles depuis Mohasib.")) return;
+    if (!window.confirm("Déconnecter Google Drive ? Les fichiers resteront dans Drive.")) return;
     setDisconnecting(true);
     try {
       const response = await fetch("/api/oauth/google-drive/disconnect", { method: "POST" });
       if (!response.ok) throw new Error();
-      setStatus({ connected: false, email: null, archives: [] });
+      setStatus({ connected: false, email: null });
       toast.success("Google Drive déconnecté");
     } catch {
       toast.error("Erreur lors de la déconnexion de Google Drive");
@@ -248,146 +323,28 @@ function GoogleDriveCard() {
   }
 
   return (
-    <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-4">
-      <div className="flex items-center justify-between gap-3">
-        <div className="flex items-center gap-2.5 min-w-0">
-          <div className="w-8 h-8 rounded-lg bg-[#F8FAFC] flex items-center justify-center">
-            <GoogleDriveIcon size={20} />
-          </div>
-          <div className="min-w-0">
-            <div className="text-[13px] font-semibold text-[#1A1A2E]">Google Drive</div>
-            {status ? (
-              <StatusBadge connected={status.connected} email={status.email} />
-            ) : (
-              <span className="text-[11px] text-[#9CA3AF]">Vérification…</span>
-            )}
-          </div>
-        </div>
-
-        {status?.connected ? (
-          <button
-            onClick={disconnect}
-            disabled={disconnecting}
-            className="flex items-center gap-1.5 px-3 py-1.5 text-[11.5px] text-[#DC2626] border border-[rgba(220,38,38,0.2)] rounded-lg hover:bg-[#FEF2F2] disabled:opacity-50"
-          >
-            {disconnecting ? <Loader2 size={11} className="animate-spin" /> : <Unplug size={11} />}
-            Déconnecter
-          </button>
-        ) : (
-          <a
-            href="/api/oauth/google-drive/connect"
-            className="flex items-center gap-1.5 px-3 py-1.5 text-[11.5px] font-medium text-white bg-[#1A1A2E] rounded-lg hover:bg-[#0D1526]"
-          >
-            <GoogleDriveIcon size={12} />
-            Connecter Drive
-          </a>
-        )}
-      </div>
-      <p className="mt-3 pt-2.5 border-t border-[rgba(0,0,0,0.05)] text-[11px] text-[#6B7280]">
-        {status?.connected
-          ? "Chaque document ajouté à Archive est automatiquement sauvegardé dans le dossier Mohasib de votre Google Drive."
-          : "Connectez Google Drive pour sauvegarder automatiquement chaque document ajouté à Archive."}
-      </p>
-    </div>
-  );
-}
-
-function EmailProviderCard({
-  name, icon, connected, email, lastSync, importCount,
-  connectHref, onDisconnect, onSync, disconnectLoading, syncLoading,
-}: {
-  name: string;
-  icon: React.ReactNode;
-  connected: boolean;
-  email?: string | null;
-  lastSync?: string | null;
-  importCount?: number | null;
-  connectHref: string;
-  onDisconnect: () => void;
-  onSync: () => void;
-  disconnectLoading: boolean;
-  syncLoading: boolean;
-}) {
-  return (
-    <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-4">
-      <div className="flex items-center justify-between mb-3">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 flex items-center justify-center">{icon}</div>
-          <div>
-            <div className="text-[13px] font-semibold text-[#1A1A2E]">{name}</div>
-            <StatusBadge connected={connected} email={email} />
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          {connected ? (
+    <IntegrationCard
+      name="Google Drive" icon={<GoogleDriveIcon size={24} />}
+      description="Sauvegardez automatiquement vos documents archivés dans Google Drive."
+      state={status ? status.connected ? "connected" : "disconnected" : failed ? "unavailable" : "pending"}
+    >
+      {status && (
+        <VStack gap={2}>
+          {status.connected ? (
             <>
-              <button
-                onClick={onSync}
-                disabled={syncLoading}
-                title="Synchroniser maintenant"
-                className="flex items-center gap-1.5 px-3 py-1.5 text-[11.5px] text-[#6B7280] border border-[rgba(0,0,0,0.1)] rounded-lg hover:bg-[#F9F9F6] transition-colors disabled:opacity-50"
-              >
-                {syncLoading ? <Loader2 size={11} className="animate-spin" /> : <RefreshCw size={11} />}
-                Synchroniser
-              </button>
-              <button
-                onClick={onDisconnect}
-                disabled={disconnectLoading}
-                title="Déconnecter"
-                className="flex items-center gap-1.5 px-3 py-1.5 text-[11.5px] text-[#DC2626] border border-[rgba(220,38,38,0.2)] rounded-lg hover:bg-[#FEF2F2] transition-colors disabled:opacity-50"
-              >
-                {disconnectLoading ? <Loader2 size={11} className="animate-spin" /> : <Unplug size={11} />}
-                Déconnecter
-              </button>
+              {status.email && <Text type="supporting">{status.email}</Text>}
+              <HStack>
+                <Button size="sm" label="Déconnecter Google Drive" variant="secondary" isLoading={disconnecting}
+                  onClick={() => void disconnect()} />
+              </HStack>
             </>
           ) : (
-            <a
-              href={connectHref}
-              className="flex items-center gap-1.5 px-3 py-1.5 text-[11.5px] font-medium text-white bg-[#1A1A2E] rounded-lg hover:bg-[#0D1526] transition-colors"
-            >
-              <Mail size={11} />
-              Connecter {name}
-            </a>
+            <HStack>
+              <Button size="sm" label="Connecter Google Drive" variant="primary" href="/api/oauth/google-drive/connect" />
+            </HStack>
           )}
-        </div>
-      </div>
-
-      {connected && (
-        <div className="flex gap-5 pt-2.5 border-t border-[rgba(0,0,0,0.05)] text-[11px] text-[#6B7280]">
-          <span>Dernière sync : <span className="text-[#374151]">{fmtRelative(lastSync)}</span></span>
-          <span>
-            Ce mois :{" "}
-            <span className="text-[#374151] font-medium">
-              {importCount ?? 0} facture(s) importée(s)
-            </span>
-          </span>
-        </div>
+        </VStack>
       )}
-    </div>
-  );
-}
-
-function GmailIcon() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-      <path d="M20 4H4C2.897 4 2 4.897 2 6v12c0 1.103.897 2 2 2h16c1.103 0 2-.897 2-2V6c0-1.103-.897-2-2-2z" fill="#fff" stroke="#E5E7EB"/>
-      <path d="M2 6l10 7L22 6" stroke="#EA4335" strokeWidth="1.5" fill="none"/>
-      <path d="M2 6v12h20V6L12 13 2 6z" fill="#fff"/>
-      <path d="M2 6l10 7 10-7" fill="none" stroke="#EA4335" strokeWidth="1.5"/>
-    </svg>
-  );
-}
-
-function OutlookIcon() {
-  return (
-    <svg width="24" height="24" viewBox="0 0 24 24" fill="none">
-      <rect x="2" y="4" width="20" height="16" rx="2" fill="#0078D4"/>
-      <rect x="8" y="4" width="14" height="16" rx="1" fill="#0078D4"/>
-      <path d="M8 4h12a2 2 0 012 2v12a2 2 0 01-2 2H8V4z" fill="#28A8E0"/>
-      <path d="M8 4l6 8 8-5" stroke="white" strokeWidth="1.2" fill="none"/>
-      <circle cx="6" cy="12" r="3.5" fill="white"/>
-      <text x="6" y="14" textAnchor="middle" fontSize="5" fill="#0078D4" fontWeight="bold">O</text>
-    </svg>
+    </IntegrationCard>
   );
 }

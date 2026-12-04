@@ -1,5 +1,4 @@
 import type { Metadata } from "next";
-import Link from "next/link";
 import LegalDocumentPage, { type LegalSection } from "@/components/LegalDocumentPage";
 
 export const metadata: Metadata = {
@@ -16,7 +15,7 @@ const sections: LegalSection[] = [
     content: (
       <>
         <p>
-          Mohasib AI est un logiciel SaaS d&apos;aide à la gestion comptable, à la facturation et à la paie, destiné
+          Mohasib AI est un logiciel SaaS d&apos;aide à la gestion comptable, à la facturation, destiné
           aux entrepreneurs, TPE/PME et cabinets comptables au Maroc.
         </p>
         <p>
@@ -46,16 +45,13 @@ const sections: LegalSection[] = [
         <ul>
           <li>facturation, devis et avoirs ;</li>
           <li>OCR et extraction de données depuis des documents ;</li>
-          <li>aide au calcul des déclarations TVA ;</li>
-          <li>gestion de la paie et préparation de bulletins ;</li>
           <li>import et suivi des transactions bancaires ;</li>
           <li>exports comptables ;</li>
           <li>assistant IA et assistant WhatsApp lorsque ces fonctionnalités sont activées.</li>
         </ul>
         <p>
-          Les déclarations et exports générés par Mohasib AI sont des aides à la préparation. L&apos;utilisateur reste
-          seul responsable du dépôt final auprès des administrations compétentes, notamment SIMPL-TVA, la DGI, la CNSS
-          ou Damancom.
+          Les exports générés par Mohasib AI sont des aides à la préparation. L&apos;utilisateur reste
+          seul responsable du dépôt final auprès des administrations compétentes, notamment la DGI.
         </p>
         <p>
           Les fonctionnalités d&apos;intelligence artificielle peuvent produire des erreurs ou interprétations
@@ -84,7 +80,7 @@ const sections: LegalSection[] = [
       <>
         <ul>
           <li>Période d&apos;essai gratuite : 7 jours, avec limites précisées dans l&apos;application, sans obligation de carte bancaire.</li>
-          <li>Plans payants : facturation mensuelle ou annuelle, prix affichés sur <Link href="/tarifs" className="font-semibold text-[#C8924A] hover:underline">/tarifs</Link>, TTC.</li>
+          <li>Plans payants : facturation mensuelle ou annuelle, prix TTC.</li>
           <li>Les mises à niveau prennent effet immédiatement ; les rétrogradations prennent effet à la fin de la période en cours.</li>
           <li>Modes de paiement acceptés : virement bancaire, autres moyens à venir.</li>
           <li>Aucun remboursement au prorata n&apos;est dû, sauf erreur de facturation reconnue.</li>

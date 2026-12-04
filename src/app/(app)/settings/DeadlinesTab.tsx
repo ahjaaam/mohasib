@@ -1,5 +1,7 @@
 "use client";
 
+import { VStack } from "@astryxdesign/core/VStack";
+
 import { useState } from "react";
 import { CalendarDays, Plus, Trash2 } from "lucide-react";
 import toast from "react-hot-toast";
@@ -8,6 +10,7 @@ import { mergeDashboardDeadlines, type DashboardDeadline } from "@/lib/dashboard
 import { translateError } from "@/lib/errors";
 
 interface Props {
+  onSaved?: () => void;
   userId: string;
   deadlines: DashboardDeadline[] | null;
   tvaRegime?: string | null;
@@ -24,7 +27,7 @@ function newDeadline(): DashboardDeadline {
   };
 }
 
-export default function DeadlinesTab({ userId, deadlines, tvaRegime, tvaAssujetti }: Props) {
+export default function DeadlinesTab({ userId, deadlines, tvaRegime, tvaAssujetti, onSaved }: Props) {
   const supabase = createClient();
   const [items, setItems] = useState<DashboardDeadline[]>(
     mergeDashboardDeadlines(deadlines, new Date(), { tvaRegime, tvaAssujetti }),
@@ -57,14 +60,15 @@ export default function DeadlinesTab({ userId, deadlines, tvaRegime, tvaAssujett
     if (error) toast.error(translateError(error));
     else {
       setItems(cleanItems);
+      onSaved?.();
       toast.success("Échéances enregistrées");
     }
   }
 
   return (
     <div className="flex flex-col gap-4">
-      <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-5">
-        <div className="flex items-start justify-between gap-3 mb-4">
+      <VStack as="section">
+        <div className="flex items-start justify-between gap-3 mb-4 border-b border-astryx-border pb-3">
           <div>
             <h3 className="text-[13px] font-semibold text-[#1A1A2E]">Prochaines échéances</h3>
             <p className="text-[11.5px] text-[#9CA3AF] mt-0.5">
@@ -85,13 +89,13 @@ export default function DeadlinesTab({ userId, deadlines, tvaRegime, tvaAssujett
             </div>
           )}
           {items.map(item => (
-            <div key={item.id} className="grid grid-cols-1 md:grid-cols-[1fr_150px_1fr_34px] gap-2 items-end p-3 bg-[#FAFAF6] border border-[rgba(0,0,0,0.06)] rounded-lg">
+            <VStack key={item.id} gap={2} className="border-b border-astryx-border pb-3 lg:flex-row lg:items-end lg:[&>label]:min-w-0 lg:[&>label]:flex-1">
               <label className="flex flex-col gap-1">
                 <span className="flex items-center gap-2 text-[10.5px] font-medium text-[#6B7280]">
                   Intitulé
                   {item.source === "automatic" && <span className="rounded-full bg-[#EAF7EF] px-2 py-0.5 text-[9px] font-bold text-[#059669]">Auto</span>}
                 </span>
-                <input className="input" value={item.title} onChange={event => update(item.id, "title", event.target.value)} placeholder="Ex: Déclaration TVA" />
+                <input className="input" value={item.title} onChange={event => update(item.id, "title", event.target.value)} placeholder="Ex: Renouvellement assurance" />
               </label>
               <label className="flex flex-col gap-1">
                 <span className="text-[10.5px] font-medium text-[#6B7280]">
@@ -112,16 +116,16 @@ export default function DeadlinesTab({ userId, deadlines, tvaRegime, tvaAssujett
               <button
                 onClick={() => setItems(current => current.filter(currentItem => currentItem.id !== item.id))}
                 disabled={item.source === "automatic"}
-                className="h-[34px] w-[34px] flex items-center justify-center rounded-lg border border-[#FECACA] text-[#DC2626] hover:bg-[#FEF2F2] transition-colors"
+                className="flex size-9 shrink-0 items-center justify-center rounded-lg border border-red-200 text-red-600 transition-colors hover:bg-red-50"
                 title={item.source === "automatic" ? "Échéance automatique" : "Supprimer l'échéance"}
                 aria-label={item.source === "automatic" ? "Échéance automatique" : "Supprimer l'échéance"}
               >
                 <Trash2 size={14} />
               </button>
-            </div>
+            </VStack>
           ))}
         </div>
-      </div>
+      </VStack>
 
       <button onClick={save} disabled={saving} className="btn btn-gold self-start justify-center py-2.5 disabled:opacity-60">
         {saving ? "Enregistrement..." : "Enregistrer les échéances"}

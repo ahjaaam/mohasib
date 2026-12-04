@@ -1,32 +1,86 @@
 "use client";
 
+import { useWorkspaceState, useWorkspaceDirty } from "@/hooks/useWorkspaceState";
+
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, useMemo } from "react";
 import { useSearchParams } from "next/navigation";
+import Link from "next/link";
 import { createClient } from "@/lib/supabase/client";
-import type { Transaction, TransactionVatStatus } from "@/types";
+import type { Transaction } from "@/types";
 import { TRANSACTION_CATEGORIES } from "@/lib/utils";
-import { getAccountLabel, getExpenseAccount, getRevenueAccount } from "@/lib/cgnc-mapping";
+import { getAccountLabel, getExpenseAccount } from "@/lib/cgnc-mapping";
 import { cgncAccounts } from "@/lib/cgnc-accounts";
-import { ArrowLeftRight, CheckCircle, Plus, Upload, Filter, Link2, Loader2, X } from "lucide-react";
+import { CheckCircle, Plus, Upload, Link2, Loader2, X, Search, Paperclip, ReceiptText, ChevronRight, Info, SlidersHorizontal, MoreHorizontal } from "lucide-react";
+import toast from "react-hot-toast";
 import BankImportModal from "./BankImportModal";
 import AllocateTransactionModal from "./AllocateTransactionModal";
+import TransactionsNavigation from "./TransactionsNavigation";
+import TransactionReconciliation from "./TransactionReconciliation";
+import BankAccountHeader, { allBankAccounts, unassignedBankAccount } from "./BankAccountHeader";
+import BankStatementHistory from "./BankStatementHistory";
+import { bankStatementKey, belongsToBankStatement, type BankAccount, type BankStatement } from "@/lib/bank-account-workspace";
+import { Banner } from "@astryxdesign/core/Banner";
+import { Button } from "@astryxdesign/core/Button";
+import { VStack } from "@astryxdesign/core/VStack";
+import WorkspaceFormDrawer from "@/components/WorkspaceFormDrawer";
+import { HStack } from "@astryxdesign/core/HStack";
+import { Selector } from "@astryxdesign/core/Selector";
+import { Text } from "@astryxdesign/core/Text";
 import { usePlanEntitlements } from "@/hooks/usePlanEntitlements";
 import { useAccountOwnerId } from "@/hooks/useAccountOwner";
-import { useGlobalPeriod } from "@/hooks/useGlobalPeriod";
 import SortableTh, { compareValues, nextSort, type SortDirection } from "@/components/SortableTh";
-import RevenueExpenseChart from "@/app/(app)/dashboard/RevenueExpenseChart";
-import { buildFinanceChartData } from "@/lib/finance-chart";
-import { periodForPreset } from "@/lib/global-period";
 import { BANK_STATEMENT_PDF_MAX_PAGES } from "@/lib/bank-import-limits";
 import { isValidAccountingAccountCode, normalizeAccountingSettings } from "@/lib/accounting-settings";
 import { peekPendingBankStatement, takePendingBankStatement } from "@/lib/pending-bank-statement";
+import {
+  INTERNAL_TRANSFER_CATEGORY,
+  isBankMovementUncategorized,
+  canReviewWithoutInvoice,
+  isTransactionAwaitingInvoice,
+  transactionNeedsAttention,
+  isOutgoingMovementWithoutAttachedEvidence,
+  isRecognizedInternalTransfer,
+} from "@/lib/bank-workspace";
+import { NAVIGATION_ICONS } from "@/lib/navigation-icons";
 
-function fmt(n: number) { return n.toLocaleString("fr-MA") + " MAD"; }
+function fmt(n: number, currency = "MAD") {
+  return `${n.toLocaleString("fr-MA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} ${currency}`;
+}
 function fmtDate(d: string) { return new Date(d).toLocaleDateString("fr-MA"); }
 
 const today = new Date().toISOString().split("T")[0];
 
-type TransactionSortKey = "date" | "description" | "category" | "source" | "debit" | "credit";
+type TransactionSortKey = "date" | "description" | "category" | "source" | "debit" | "credit" | "amount";
+type BankActionFilter = "income_unmatched" | "missing_document" | "uncategorized" | null;
+
+type AllocationSummary = {
+  count: number;
+  total: number;
+  invoiceCount: number;
+  documentCount: number;
+};
+
+type BankPostingPreview = {
+  allocated: number;
+  remainder: number;
+  entries: { compte: string; debit: number; credit: number; numero_piece?: string }[];
+};
+
+const bankReceiptSuspenseAccount = "4497";
+
+function bankPreviewEntries(preview: BankPostingPreview, counterpart: string) {
+  return preview.entries.map((line, index) =>
+    preview.remainder > 0 && index === preview.entries.length - 1 ? { ...line, compte: counterpart } : line,
+  );
+}
+
+function isUncategorized(transaction: Transaction) {
+  return isBankMovementUncategorized(transaction);
+}
+
+function isInternalTransfer(transaction: Transaction) {
+  return isRecognizedInternalTransfer(transaction);
+}
 
 function sourceLabel(source: Transaction["source"] | null | undefined) {
   return source === "bank_import" ? "Relevé bancaire" : "Manuelle";
@@ -34,11 +88,14 @@ function sourceLabel(source: Transaction["source"] | null | undefined) {
 
 export default function TransactionsPage({ dossierId: propDossierId }: { dossierId?: string } = {}) {
   const ownerId = useAccountOwnerId();
-  const { period: globalPeriod } = useGlobalPeriod();
   const entitlements = usePlanEntitlements();
   const searchParams = useSearchParams();
   const requestedSearch = searchParams.get("search") ?? "";
   const requestedAction = searchParams.get("action");
+  const requestedTransactionId = searchParams.get("transaction_id");
+  const dossierId = propDossierId ?? searchParams.get("dossier_id");
+  const statementParam = dossierId ? null : searchParams.get("statement");
+  const filterScope = statementParam ? `transactions.${statementParam}` : "transactions";
   const requestedBankUploadToken = searchParams.get("upload") === "bank-statement"
     ? searchParams.get("token")
     : null;
@@ -47,46 +104,97 @@ export default function TransactionsPage({ dossierId: propDossierId }: { dossier
     : null;
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [loading, setLoading] = useState(true);
+  const [movementRevision, setMovementRevision] = useState(0);
   const [userId, setUserId] = useState("");
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [addTransactionOpen, setAddTransactionOpen] = useState(requestedAction === "expense");
+  const [addTransactionOpen, setAddTransactionOpen] = useWorkspaceState("transactions.addTransactionOpen", requestedAction === "expense");
   const addTransactionDialogRef = useRef<HTMLDivElement>(null);
-  const addTransactionTriggerRef = useRef<HTMLButtonElement>(null);
+  const addTransactionTriggerRef = useRef<HTMLElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
   const transactionDialogWasOpenRef = useRef(false);
   const [bankImportOpen, setBankImportOpen] = useState(Boolean(pendingBankStatement));
   const [bankImportInitialFile, setBankImportInitialFile] = useState<File | null>(pendingBankStatement);
   const [allocationTransaction, setAllocationTransaction] = useState<Transaction | null>(null);
-  const [allocationCounts, setAllocationCounts] = useState<Record<string, number>>({});
+  const [allocationSummaries, setAllocationSummaries] = useState<Record<string, AllocationSummary>>({});
+  const [linkedDocumentCounts, setLinkedDocumentCounts] = useState<Record<string, number>>({});
   const [bookedTransactionIds, setBookedTransactionIds] = useState<Set<string>>(new Set());
+  const detailDialogRef = useRef<HTMLElement>(null);
+  const [detailTransaction, setDetailTransaction] = useState<Transaction | null>(null);
+  const [updatingCategoryId, setUpdatingCategoryId] = useState<string | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [confirmingTransaction, setConfirmingTransaction] = useState<Transaction | null>(null);
   const [bookingTransaction, setBookingTransaction] = useState(false);
   const [accountingAccount, setAccountingAccount] = useState("");
-  const [vatStatus, setVatStatus] = useState<TransactionVatStatus>("pending_evidence");
-  const [reviewReason, setReviewReason] = useState("");
+  const [bankPostingPreview, setBankPostingPreview] = useState<BankPostingPreview | null>(null);
+  const [bankClassificationReason, setBankClassificationReason] = useState("");
   const [accountingSettings, setAccountingSettings] = useState(() => normalizeAccountingSettings(null));
 
   // Filters
-  const [filterDescState, setFilterDescState] = useState({ source: requestedSearch, value: requestedSearch });
+  const [filterDescState, setFilterDescState] = useWorkspaceState(`${filterScope}.filterDescState`, { source: requestedSearch, value: requestedSearch });
   const filterDesc = filterDescState.source === requestedSearch ? filterDescState.value : requestedSearch;
   const setFilterDesc = (value: string) => setFilterDescState({ source: requestedSearch, value });
-  const [filterCat, setFilterCat] = useState("Toutes");
-  const [filterAmount, setFilterAmount] = useState("");
-  const [filterFrom, setFilterFrom] = useState("");
-  const [filterTo, setFilterTo] = useState("");
-  const [sortKey, setSortKey] = useState<TransactionSortKey>("date");
-  const [sortDirection, setSortDirection] = useState<SortDirection>("desc");
+  const [filterCat, setFilterCat] = useWorkspaceState(`${filterScope}.filterCat`, "Toutes");
+  const [filterAmount, setFilterAmount] = useWorkspaceState(`${filterScope}.filterAmount`, "");
+  const [selectedMonth, setSelectedMonth] = useWorkspaceState(`${filterScope}.month`, /^(0[1-9]|1[0-2])$/.test(searchParams.get("month") ?? "") ? searchParams.get("month")! : "all");
+  const [selectedYear, setSelectedYear] = useWorkspaceState(`${filterScope}.year`, /^\d{4}$/.test(searchParams.get("year") ?? "") ? searchParams.get("year")! : "all");
+  const [sortKey, setSortKey] = useWorkspaceState<TransactionSortKey>("transactions.sortKey", "date");
+  const [sortDirection, setSortDirection] = useWorkspaceState<SortDirection>("transactions.sortDirection", "desc");
+  const [actionFilter, setActionFilter] = useWorkspaceState<BankActionFilter>(`${filterScope}.actionFilter`, null);
+  const [filtersOpen, setFiltersOpen] = useState(false);
+  const [reviewingInvoice, setReviewingInvoice] = useState(false);
+  const [selectedCurrency, setSelectedCurrency] = useWorkspaceState("bank.currency", searchParams.get("currency") ?? "MAD");
+
+  const supabase = createClient();
+  const accountParam = searchParams.get("account");
+  const view = searchParams.get("view");
+  const statementView = !dossierId && (view === "statements" || (!view && !statementParam && !accountParam
+    && !requestedSearch && !requestedTransactionId && requestedAction !== "expense"
+    && !searchParams.has("month") && !searchParams.has("year")));
+  const reconciliationView = !dossierId && view === "reconciliation";
+  const [accountState, setAccountState] = useWorkspaceState("bank.account", { source: accountParam, key: accountParam ?? "" });
+  const accountSelection = accountState.source === accountParam ? accountState.key : accountParam ?? "";
+  const setAccountSelection = (key: string) => setAccountState({ source: accountParam, key });
+  const [bankCatalog, setBankCatalog] = useState<{ accounts: BankAccount[]; statements: BankStatement[]; loadFailed: boolean } | null>(null);
+  const [catalogRevision, setCatalogRevision] = useState(0);
+  const activeStatement = !statementView && statementParam
+    ? bankCatalog?.statements.find(statement => bankStatementKey(statement) === statementParam)
+    : undefined;
+  const accountKeys = new Set(bankCatalog?.accounts.map(account => account.accountKey));
+  const selectedAccount = activeStatement ? activeStatement.accountKey || unassignedBankAccount : !dossierId && accountSelection && (
+    accountSelection === allBankAccounts || accountSelection === unassignedBankAccount || accountKeys.has(accountSelection)
+  ) ? accountSelection : dossierId || statementView ? allBankAccounts : bankCatalog?.accounts[0]?.accountKey ?? allBankAccounts;
+  const activeBank = bankCatalog?.accounts.find(account => account.accountKey === selectedAccount);
+  const accountTransactions = transactions.filter(transaction =>
+    statementParam && !statementView ? activeStatement && belongsToBankStatement(transaction, activeStatement)
+      : selectedAccount === allBankAccounts || (selectedAccount === unassignedBankAccount
+      ? !transaction.statement_account_key || !accountKeys.has(transaction.statement_account_key)
+      : transaction.statement_account_key === selectedAccount),
+  );
 
   useEffect(() => {
-    setFilterFrom(globalPeriod.start);
-    setFilterTo(globalPeriod.end);
-  }, [globalPeriod.start, globalPeriod.end]);
-
-  const dossierId = propDossierId ?? searchParams.get("dossier_id");
-  const supabase = createClient();
+    if (dossierId) return;
+    const controller = new AbortController();
+    fetch("/api/bank/accounts", { signal: controller.signal, cache: "no-store" })
+      .then(response => response.ok ? response.json() : Promise.reject(new Error("Bank accounts unavailable")))
+      .then(catalog => {
+        if (!controller.signal.aborted) setBankCatalog(catalog);
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setBankCatalog({ accounts: [], statements: [], loadFailed: true });
+      });
+    return () => controller.abort();
+  }, [catalogRevision, dossierId, ownerId]);
 
   useLayoutEffect(() => {
+    if (requestedAction === "import-bank-statement" && entitlements.features.bank_import) {
+      // Consume the action so closing the importer and navigating back behaves normally.
+      setBankImportOpen(true);
+      const url = new URL(window.location.href);
+      url.searchParams.delete("action");
+      window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
+      return;
+    }
     if (!requestedBankUploadToken || !pendingBankStatement) return;
     // The route may already be mounted; update before paint so the empty picker never flashes.
     // eslint-disable-next-line react-hooks/set-state-in-effect
@@ -97,9 +205,9 @@ export default function TransactionsPage({ dossierId: propDossierId }: { dossier
     url.searchParams.delete("upload");
     url.searchParams.delete("token");
     window.history.replaceState(window.history.state, "", `${url.pathname}${url.search}${url.hash}`);
-  }, [pendingBankStatement, requestedBankUploadToken]);
+  }, [entitlements.features.bank_import, pendingBankStatement, requestedAction, requestedBankUploadToken]);
 
-  const [form, setForm] = useState({
+  const [form, setForm] = useWorkspaceState("transactions.form", {
     date: today,
     desc: "",
     cat: requestedAction === "expense" ? "Autre dépense" : "Revenu",
@@ -107,19 +215,19 @@ export default function TransactionsPage({ dossierId: propDossierId }: { dossier
     piece: "",
   });
 
+  useWorkspaceDirty("new-transaction", Boolean(form.desc || form.amount || form.piece));
+
   const openAddTransactionModal = useCallback(() => {
-    returnFocusRef.current = document.activeElement instanceof HTMLElement
-      ? document.activeElement
-      : addTransactionTriggerRef.current;
+    returnFocusRef.current = addTransactionTriggerRef.current ?? (document.activeElement instanceof HTMLElement ? document.activeElement : null);
     setError(null);
     setAddTransactionOpen(true);
-  }, []);
+  }, [setAddTransactionOpen]);
 
   const closeAddTransactionModal = useCallback(() => {
     if (saving) return;
     setAddTransactionOpen(false);
     setError(null);
-  }, [saving]);
+  }, [saving, setAddTransactionOpen]);
 
   useEffect(() => {
     if (!addTransactionOpen) {
@@ -169,63 +277,144 @@ export default function TransactionsPage({ dossierId: propDossierId }: { dossier
     return () => document.removeEventListener("keydown", handleDialogKeyDown);
   }, [addTransactionOpen, closeAddTransactionModal]);
 
-  async function load(runAutoMatch = true) {
+  // Financial answers link to a specific movement, independently of saved
+  // table filters or the first page of the movement list.
+  useEffect(() => {
+    if (!requestedTransactionId || !ownerId) return;
+    let cancelled = false;
+    const openLinkedMovement = async () => {
+      let query = supabase.from("transactions").select("*, clients(id, name)").eq("id", requestedTransactionId).eq("user_id", ownerId);
+      query = dossierId ? query.eq("dossier_id", dossierId) : query.is("dossier_id", null);
+      const { data, error } = await query.maybeSingle();
+      if (cancelled) return;
+      if (error || !data) setError("Ce mouvement est introuvable ou n’est pas accessible dans cet espace.");
+      else setDetailTransaction(data as Transaction);
+    };
+    void openLinkedMovement();
+    return () => { cancelled = true; };
+  }, [dossierId, ownerId, requestedTransactionId, supabase]);
+
+  const detailTransactionId = detailTransaction?.id;
+  useEffect(() => {
+    if (!detailTransactionId) return;
+    const returnTarget = document.activeElement instanceof HTMLElement ? document.activeElement : null;
+    const dialog = detailDialogRef.current;
+    dialog?.focus();
+    function handleKeyDown(event: KeyboardEvent) {
+      if (event.key === "Escape") { setDetailTransaction(null); return; }
+      if (event.key !== "Tab" || !dialog) return;
+      const controls = Array.from(dialog.querySelectorAll<HTMLElement>(
+        'button:not([disabled]), a[href], input:not([disabled]), select:not([disabled]), [tabindex="0"]',
+      ));
+      const first = controls[0];
+      const last = controls.at(-1);
+      if (event.shiftKey && (document.activeElement === first || document.activeElement === dialog)) {
+        event.preventDefault(); last?.focus();
+      } else if (!event.shiftKey && document.activeElement === last) {
+        event.preventDefault(); first?.focus();
+      }
+    }
+    document.addEventListener("keydown", handleKeyDown);
+    return () => {
+      document.removeEventListener("keydown", handleKeyDown);
+      if (returnTarget?.isConnected) returnTarget.focus();
+    };
+  }, [detailTransactionId]);
+
+  async function load() {
+    setLoadError(null);
     const { data: { user } } = await supabase.auth.getUser();
     if (!user) return;
     setUserId(ownerId);
-    const query = supabase.from("transactions").select("*, clients(id, name)");
+    async function loadMovementRows() {
+      const rows: Transaction[] = [];
+      const size = 500;
+      for (let offset = 0; ; offset += size) {
+        const { data, error } = await (dossierId
+          ? supabase.from("transactions").select("*, clients(id, name)").eq("dossier_id", dossierId)
+          : supabase.from("transactions").select(
+            "*, clients(id, name), bank_line:bank_statement_lines!transactions_bank_line_id_fkey(statement_id), statement_lines:bank_statement_lines!bank_statement_lines_transaction_id_fkey(statement_id)",
+          ).eq("user_id", ownerId).is("dossier_id", null))
+          .order("date", { ascending: false }).order("id").range(offset, offset + size - 1)
+          .returns<Transaction[]>();
+        if (error) return null;
+        rows.push(...(data ?? []));
+        if (!data || data.length < size) return rows;
+      }
+    }
     const settingsQuery = dossierId
       ? supabase.from("dossiers").select("accounting_settings").eq("id", dossierId).maybeSingle()
       : supabase.from("companies").select("accounting_settings").eq("user_id", ownerId).maybeSingle();
-    const [{ data }, { data: settingsRow }] = await Promise.all([
-      (dossierId
-        ? query.eq("dossier_id", dossierId)
-        : query.eq("user_id", ownerId).is("dossier_id", null))
-        .order("date", { ascending: false }),
-      settingsQuery,
-    ]);
-    setAccountingSettings(normalizeAccountingSettings(settingsRow?.accounting_settings));
-    const rows = (data ?? []) as Transaction[];
-    setTransactions(rows);
-    if (rows.length) {
-      const transactionIds = rows.map(row => row.id);
-      const [{ data: allocations }, { data: bookedEntries }] = await Promise.all([
-        supabase
-          .from("invoice_payments")
-          .select("transaction_id")
-          .in("transaction_id", transactionIds)
-          .eq("allocation_status", "confirmed"),
-        supabase
-          .from("ecritures_comptables")
-          .select("source_id")
-          .eq("source_type", "bank")
-          .in("source_id", transactionIds),
-      ]);
-      setBookedTransactionIds(new Set((bookedEntries ?? []).map(entry => entry.source_id).filter(Boolean)));
-      const counts: Record<string, number> = {};
-      for (const allocation of allocations ?? []) {
-        if (!allocation.transaction_id) continue;
-        counts[allocation.transaction_id] = (counts[allocation.transaction_id] ?? 0) + 1;
-      }
-      setAllocationCounts(counts);
+    const [rows, { data: settingsRow }] = await Promise.all([loadMovementRows(), settingsQuery]);
+    if (!rows) {
+      setLoadError("Les mouvements bancaires n’ont pas pu être chargés.");
       setLoading(false);
-      const unmatchedIds = rows.filter(row => !counts[row.id]).slice(0, 25).map(row => row.id);
-      if (runAutoMatch && unmatchedIds.length) {
-        const response = await fetch("/api/payment-allocations/auto-match", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ transaction_ids: unmatchedIds }),
-        });
-        if (response.ok) {
-          const result = await response.json();
-          if (Number(result.matched ?? 0) > 0) {
-            await load(false);
-            return;
+      return;
+    }
+    setAccountingSettings(normalizeAccountingSettings(settingsRow?.accounting_settings));
+    setTransactions(rows);
+    setMovementRevision(revision => revision + 1);
+    if (rows.length) {
+      const summaries: Record<string, AllocationSummary> = {};
+      const documentIds = new Map<string, Set<string>>();
+      const bookedIds = new Set<string>();
+      const batchSize = 100;
+      for (let offset = 0; offset < rows.length; offset += batchSize) {
+        const transactionIds = rows.slice(offset, offset + batchSize).map(row => row.id);
+        const [{ data: allocations }, { data: bookedEntries }, { data: attachedReceipts }] = await Promise.all([
+          supabase
+            .from("invoice_payments")
+            .select("transaction_id,montant,invoice_id,inbox_item_id")
+            .in("transaction_id", transactionIds)
+            .eq("allocation_status", "confirmed"),
+          supabase
+            .from("ecritures_comptables")
+            .select("source_id")
+            .eq("source_type", "bank")
+            .eq("is_validated", true)
+            .in("source_id", transactionIds),
+          supabase
+            .from("receipts")
+            .select("id,transaction_id")
+            .in("transaction_id", transactionIds),
+        ]);
+        for (const entry of bookedEntries ?? []) {
+          if (entry.source_id) bookedIds.add(entry.source_id);
+        }
+        for (const allocation of allocations ?? []) {
+          if (!allocation.transaction_id) continue;
+          const summary = summaries[allocation.transaction_id] ?? { count: 0, total: 0, invoiceCount: 0, documentCount: 0 };
+          summary.count += 1;
+          summary.total += Number(allocation.montant ?? 0);
+          if (allocation.invoice_id) summary.invoiceCount += 1;
+          if (allocation.inbox_item_id) {
+            summary.documentCount += 1;
+            const ids = documentIds.get(allocation.transaction_id) ?? new Set<string>();
+            ids.add(allocation.inbox_item_id);
+            documentIds.set(allocation.transaction_id, ids);
           }
+          summaries[allocation.transaction_id] = summary;
+        }
+        for (const receipt of attachedReceipts ?? []) {
+          if (!receipt.transaction_id) continue;
+          const ids = documentIds.get(receipt.transaction_id) ?? new Set<string>();
+          ids.add(receipt.id);
+          documentIds.set(receipt.transaction_id, ids);
         }
       }
+      setBookedTransactionIds(bookedIds);
+      for (const transaction of rows) {
+        if (!transaction.vat_evidence_receipt_id) continue;
+        const ids = documentIds.get(transaction.id) ?? new Set<string>();
+        ids.add(transaction.vat_evidence_receipt_id);
+        documentIds.set(transaction.id, ids);
+      }
+      setAllocationSummaries(summaries);
+      setLinkedDocumentCounts(Object.fromEntries([...documentIds].map(([id, ids]) => [id, ids.size])));
+      setLoading(false);
     } else {
-      setAllocationCounts({});
+      setAllocationSummaries({});
+      setLinkedDocumentCounts({});
       setBookedTransactionIds(new Set());
       setLoading(false);
     }
@@ -244,7 +433,7 @@ export default function TransactionsPage({ dossierId: propDossierId }: { dossier
     };
     document.addEventListener("focus-tx-form", handler);
     return () => document.removeEventListener("focus-tx-form", handler);
-  }, []);
+  }, [setAddTransactionOpen]);
 
   // Open bank import modal from topbar button
   useEffect(() => {
@@ -269,8 +458,9 @@ export default function TransactionsPage({ dossierId: propDossierId }: { dossier
       date: form.date,
       category: form.cat || null,
       reference: form.piece || null,
-      currency: "MAD",
+      currency: activeBank?.currency ?? "MAD",
       source: "manual",
+      ...(activeBank ? { statement_account_key: activeBank.accountKey } : {}),
       ...(dossierId ? { dossier_id: dossierId } : {}),
     });
     setSaving(false);
@@ -283,100 +473,210 @@ export default function TransactionsPage({ dossierId: propDossierId }: { dossier
   }
 
   async function confirmTransactionBooking() {
-    if (!confirmingTransaction || !isValidAccountingAccountCode(accountingAccount, [2, 3, 4, 6, 7]) || bookingTransaction) return;
+    if (!confirmingTransaction || bookingTransaction) return;
+    const isIncome = confirmingTransaction.type === "income";
+    if (isIncome && !bankPostingPreview) return;
+    const counterpartAccount = bankPostingPreview?.remainder === 0 ? bankReceiptSuspenseAccount : accountingAccount;
+    if (!isValidAccountingAccountCode(counterpartAccount, isIncome ? [3, 4, 7] : [2, 4, 6])) return;
+    const needsEvidence = isIncome && (bankPostingPreview?.remainder ?? 0) > 0 && counterpartAccount !== bankReceiptSuspenseAccount;
+    const reviewReason = bankClassificationReason.trim();
+    if (needsEvidence && !reviewReason) return;
+    const expectedEntries = bankPostingPreview && bankPreviewEntries(bankPostingPreview, counterpartAccount);
     setBookingTransaction(true);
     setError(null);
-    const reviewResponse = await fetch(`/api/transactions/${confirmingTransaction.id}/review`, {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        counterpartAccount: accountingAccount,
-        vatStatus,
-        reviewReason,
-      }),
-    });
-    const reviewResult = await reviewResponse.json().catch(() => ({}));
-    if (!reviewResponse.ok) {
-      setError(reviewResult.message ?? reviewResult.error ?? "La validation a échoué.");
+    try {
+      const reviewResponse = await fetch(`/api/transactions/${confirmingTransaction.id}/review`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ counterpartAccount, ...(needsEvidence ? { reviewReason } : {}) }),
+      });
+      const reviewResult = await reviewResponse.json().catch(() => ({}));
+      if (!reviewResponse.ok && !(isIncome && reviewResult.code === "transaction_already_posted")) {
+        throw new Error(reviewResult.message ?? reviewResult.error ?? "La validation a échoué.");
+      }
+
+      const response = await fetch("/api/accounting/book", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          type: "bank",
+          transactionIds: [confirmingTransaction.id],
+          accountOverrides: { [confirmingTransaction.id]: counterpartAccount },
+          dossierId: dossierId ?? null,
+          expectedEntries,
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.message ?? result.error ?? "La comptabilisation a échoué.");
+
+      setBookedTransactionIds(current => new Set(current).add(confirmingTransaction.id));
+      setConfirmingTransaction(null);
+      await load();
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "La comptabilisation a échoué.");
+    } finally {
       setBookingTransaction(false);
-      return;
     }
-    const response = await fetch("/api/accounting/book", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        type: "bank",
-        transactionIds: [confirmingTransaction.id],
-        accountOverrides: { [confirmingTransaction.id]: accountingAccount },
-        dossierId: dossierId ?? null,
-      }),
-    });
-    const result = await response.json().catch(() => ({}));
-    if (!response.ok) {
-      setError(result.message ?? result.error ?? "La comptabilisation a échoué.");
-      setBookingTransaction(false);
-      return;
-    }
-    setBookedTransactionIds(current => new Set(current).add(confirmingTransaction.id));
-    setBookingTransaction(false);
-    setConfirmingTransaction(null);
-    await load(false);
   }
 
   function openTransactionConfirmation(transaction: Transaction) {
-    const suggestedAccount = transaction.invoice_id
-      ? accountingSettings.clientAccount
-      : transaction.type === "income"
-        ? getRevenueAccount(transaction.category ?? "", accountingSettings.revenueCategoryAccounts)
-        : getExpenseAccount(transaction.category ?? "", accountingSettings.expenseCategoryAccounts);
+    const suggestedAccount = transaction.type === "income"
+      ? bankReceiptSuspenseAccount
+      : getExpenseAccount(transaction.category ?? "", accountingSettings.expenseCategoryAccounts);
     setError(null);
+    setBankPostingPreview(null);
+    setBankClassificationReason("");
     setAccountingAccount(suggestedAccount);
-    setVatStatus(transaction.type === "income" ? "not_applicable" : "pending_evidence");
-    setReviewReason("");
     setConfirmingTransaction(transaction);
   }
 
-  const currentMonth = today.slice(0, 7); // "YYYY-MM"
-  const monthlyTx = transactions.filter((t) => t.date.slice(0, 7) === currentMonth);
-  const income  = monthlyTx.filter((t) => t.type === "income").reduce((s, t) => s + Number(t.amount), 0);
-  const expense = monthlyTx.filter((t) => t.type === "expense").reduce((s, t) => s + Number(t.amount), 0);
-  const balance = income - expense;
-  const currentMonthPeriod = periodForPreset("this_month");
-  const currentMonthLabel = new Date(`${currentMonthPeriod.start}T00:00:00`).toLocaleDateString("fr-MA", {
-    month: "long",
-    year: "numeric",
-  });
-  const chartData = buildFinanceChartData(monthlyTx, currentMonthPeriod);
+  useEffect(() => {
+    if (confirmingTransaction?.type !== "income") return;
+    const id = confirmingTransaction.id;
+    const controller = new AbortController();
+    async function loadPreview() {
+      try {
+        const response = await fetch("/api/accounting/book", {
+          method: "POST",
+          signal: controller.signal,
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            type: "bank", preview: true, transactionIds: [id], dossierId: dossierId ?? null,
+            accountOverrides: { [id]: bankReceiptSuspenseAccount },
+          }),
+        });
+        const result = await response.json();
+        if (!response.ok) throw new Error(result.error ?? "Impossible d’afficher l’écriture.");
+        if (!controller.signal.aborted) setBankPostingPreview(result);
+      } catch (reason) {
+        if (!controller.signal.aborted) {
+          setError(reason instanceof Error ? reason.message : "Impossible d’afficher l’écriture.");
+        }
+      }
+    }
+    void loadPreview();
+    return () => controller.abort();
+  }, [confirmingTransaction, dossierId]);
+
+  async function saveTransactionMetadata(transaction: Transaction, change: { category: string } | { notes: string | null }) {
+    let query = supabase.from("transactions").update(change).eq("id", transaction.id).eq("updated_at", transaction.updated_at);
+    query = dossierId ? query.eq("dossier_id", dossierId) : query.eq("user_id", ownerId).is("dossier_id", null);
+    const { data, error: writeError } = await query.select("category,notes,updated_at").maybeSingle();
+    if (writeError) {
+      throw new Error(writeError.message.includes("period_locked")
+        ? "La période comptable est verrouillée."
+        : "La modification n’a pas pu être enregistrée.");
+    }
+    if (!data) throw new Error("Le mouvement a changé ou vous ne pouvez pas le modifier. Actualisez la page.");
+
+    // The database resets invoice verification when the category changes.
+    const updated = { ...data, ...(data.category !== transaction.category ? { invoice_not_required: false } : {}) };
+    setTransactions(current => current.map(item => item.id === transaction.id ? { ...item, ...updated } : item));
+    setDetailTransaction(current => current?.id === transaction.id ? { ...current, ...updated } : current);
+    if (data.category !== transaction.category) setMovementRevision(revision => revision + 1);
+  }
+
+  async function updateTransactionCategory(transaction: Transaction, category: string, onError: (message: string) => void = setError) {
+    if (!category || category === transaction.category || updatingCategoryId) return;
+    setUpdatingCategoryId(transaction.id);
+    setError(null);
+    try {
+      await saveTransactionMetadata(transaction, { category });
+    } catch (reason) {
+      onError(reason instanceof Error ? reason.message : "La catégorie n’a pas pu être enregistrée.");
+    } finally {
+      setUpdatingCategoryId(null);
+    }
+  }
+
+  async function reviewWithoutInvoice(transaction: Transaction) {
+    if (reviewingInvoice) return;
+    setReviewingInvoice(true);
+    setError(null);
+    try {
+      const response = await fetch(`/api/transactions/${transaction.id}/invoice-requirement`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ invoiceNotRequired: !transaction.invoice_not_required }),
+      });
+      const result = await response.json();
+      if (!response.ok) throw new Error(result.error ?? "La vérification a échoué.");
+      const updated = { invoice_not_required: result.invoiceNotRequired, updated_at: result.updatedAt ?? transaction.updated_at };
+      setTransactions(current => current.map(item => item.id === transaction.id ? { ...item, ...updated } : item));
+      setDetailTransaction(current => current?.id === transaction.id ? { ...current, ...updated } : current);
+    } catch (reason) {
+      setError(reason instanceof Error ? reason.message : "La vérification a échoué.");
+    } finally {
+      setReviewingInvoice(false);
+    }
+  }
 
   const configuredCategories = [
     ...Object.keys(accountingSettings.revenueCategoryAccounts),
     ...Object.keys(accountingSettings.expenseCategoryAccounts),
   ].filter(category => category !== "__default");
-  const allFormCats = Array.from(new Set([...TRANSACTION_CATEGORIES.income, ...TRANSACTION_CATEGORIES.expense, ...configuredCategories]));
+  const allFormCats = Array.from(new Set([INTERNAL_TRANSFER_CATEGORY, ...TRANSACTION_CATEGORIES.income, ...TRANSACTION_CATEGORIES.expense, ...configuredCategories]));
   const allFilterCats = ["Toutes", ...allFormCats];
 
-  const filtered = useMemo(() => {
-    return transactions.filter((tx) => {
-      if (filterDesc) {
-        const query = filterDesc.toLowerCase();
-        const searchable = [
-          tx.description,
-          tx.category,
-          tx.reference,
-          tx.notes,
-          tx.fournisseur,
-          tx.if_fournisseur,
-          tx.ice_fournisseur,
-        ];
-        if (!searchable.some((value) => value?.toLowerCase().includes(query))) return false;
-      }
-      if (filterCat !== "Toutes" && (tx.category ?? tx.type) !== filterCat) return false;
-      if (filterAmount && !String(tx.amount).includes(filterAmount)) return false;
-      if (filterFrom && tx.date < filterFrom) return false;
-      if (filterTo && tx.date > filterTo) return false;
-      return true;
-    });
-  }, [transactions, filterDesc, filterCat, filterAmount, filterFrom, filterTo]);
+  const yearOptions = useMemo(() => {
+    const years = new Set([today.slice(0, 4)]);
+    for (const transaction of transactions) years.add(transaction.date.slice(0, 4));
+    if (selectedYear !== "all") years.add(selectedYear);
+    return [...years].sort().reverse();
+  }, [transactions, selectedYear]);
+  const monthOptions = Array.from({ length: 12 }, (_, index) => ({
+    value: String(index + 1).padStart(2, "0"),
+    label: new Date(2000, index, 1, 12).toLocaleDateString("fr-MA", { month: "long" }),
+  }));
+  function matchesDateFilters(transaction: Transaction) {
+    return (selectedYear === "all" || transaction.date.slice(0, 4) === selectedYear)
+      && (selectedMonth === "all" || transaction.date.slice(5, 7) === selectedMonth);
+  }
+
+  const currencyOptions = Array.from(new Set(accountTransactions.map(transaction => transaction.currency || "MAD"))).sort();
+  const activeCurrency = activeStatement?.currency ?? activeBank?.currency ?? (currencyOptions.includes(selectedCurrency) ? selectedCurrency : currencyOptions[0] ?? "MAD");
+  const matchesFieldFilters = useCallback((transaction: Transaction) => {
+    if (filterDesc) {
+      const query = filterDesc.toLowerCase();
+      const searchable = [
+        transaction.description,
+        transaction.category,
+        transaction.reference,
+        transaction.bank_reference,
+        transaction.notes,
+        transaction.fournisseur,
+        transaction.if_fournisseur,
+        transaction.ice_fournisseur,
+      ];
+      if (!searchable.some(value => value?.toLowerCase().includes(query))) return false;
+    }
+    if (filterCat !== "Toutes" && (transaction.category ?? transaction.type) !== filterCat) return false;
+    if (filterAmount && !String(transaction.amount).includes(filterAmount.replace(/\s/g, ""))) return false;
+    return true;
+  }, [filterDesc, filterCat, filterAmount]);
+  const isPosted = useCallback(
+    (transaction: Transaction) => transaction.workflow_status === "posted" || bookedTransactionIds.has(transaction.id),
+    [bookedTransactionIds],
+  );
+  const isUnmatched = useCallback((transaction: Transaction) => {
+    return isTransactionAwaitingInvoice(transaction, Number(allocationSummaries[transaction.id]?.total ?? 0));
+  }, [allocationSummaries]);
+  const isMissingDocument = useCallback((transaction: Transaction) => (
+    !(transaction.invoice_not_required && canReviewWithoutInvoice(transaction))
+    && isOutgoingMovementWithoutAttachedEvidence(transaction, Number(linkedDocumentCounts[transaction.id] ?? 0))
+  ), [linkedDocumentCounts]);
+  const needsAction = useCallback((transaction: Transaction) => transactionNeedsAttention(
+    transaction, Number(allocationSummaries[transaction.id]?.total ?? 0),
+  ), [allocationSummaries]);
+  const filtered = accountTransactions.filter((tx) => {
+    if (!matchesFieldFilters(tx)) return false;
+    if (!matchesDateFilters(tx)) return false;
+    if ((tx.currency || "MAD") !== activeCurrency) return false;
+    if (actionFilter === "income_unmatched" && !isUnmatched(tx)) return false;
+    if (actionFilter === "missing_document" && !isMissingDocument(tx)) return false;
+    if (actionFilter === "uncategorized" && !isUncategorized(tx)) return false;
+    return true;
+  });
 
   function handleSort(nextKey: TransactionSortKey) {
     const next = nextSort(sortKey, sortDirection, nextKey);
@@ -384,26 +684,31 @@ export default function TransactionsPage({ dossierId: propDossierId }: { dossier
     setSortDirection(next.direction);
   }
 
-  const sorted = useMemo(() => {
-    const valueFor = (tx: Transaction, key: TransactionSortKey): string | number | null => {
-      switch (key) {
-        case "date": return tx.date;
-        case "description": return tx.description ?? "";
-        case "category": return tx.category ?? tx.type ?? "";
-        case "source": return sourceLabel(tx.source);
-        case "debit": return tx.type === "expense" ? Number(tx.amount ?? 0) : null;
-        case "credit": return tx.type === "income" ? Number(tx.amount ?? 0) : null;
-        default: return "";
-      }
-    };
-    return [...filtered].sort((a, b) => compareValues(valueFor(a, sortKey), valueFor(b, sortKey), sortDirection));
-  }, [filtered, sortKey, sortDirection]);
+  const valueForSort = (tx: Transaction, key: TransactionSortKey): string | number | null => {
+    switch (key) {
+      case "date": return tx.date;
+      case "description": return tx.description ?? "";
+      case "category": return tx.category ?? tx.type ?? "";
+      case "source": return sourceLabel(tx.source);
+      case "debit": return tx.type === "expense" ? Number(tx.amount ?? 0) : null;
+      case "credit": return tx.type === "income" ? Number(tx.amount ?? 0) : null;
+      case "amount": return Number(tx.amount ?? 0);
+      default: return "";
+    }
+  };
+  const sorted = [...filtered].sort((a, b) => compareValues(valueForSort(a, sortKey), valueForSort(b, sortKey), sortDirection));
 
-  const hasFilter = filterDesc || filterCat !== "Toutes" || filterAmount || filterFrom || filterTo;
+  const hasAdvancedFilter = filterCat !== "Toutes" || Boolean(filterAmount) || Boolean(actionFilter);
+  const hasFilter = Boolean(filterDesc) || hasAdvancedFilter;
+  const detailAllocation = detailTransaction ? allocationSummaries[detailTransaction.id] : undefined;
+  const detailDocumentCount = detailTransaction ? Number(linkedDocumentCounts[detailTransaction.id] ?? 0) : 0;
+  const supportingDocumentsHref = dossierId
+    ? `/comptable-pro/dossiers/${dossierId}/notes-de-frais?action=upload&transaction_id=${detailTransaction?.id ?? ""}`
+    : `/notes-de-frais?action=upload&transaction_id=${detailTransaction?.id ?? ""}`;
 
   return (
     <div>
-      {entitlements.features.bank_import && <BankImportModal
+      {entitlements.features.bank_import && (dossierId || bankCatalog) && userId && <BankImportModal
         open={bankImportOpen}
         onClose={() => {
           setBankImportOpen(false);
@@ -411,7 +716,18 @@ export default function TransactionsPage({ dossierId: propDossierId }: { dossier
         }}
         userId={userId}
         dossierId={dossierId}
-        onImported={load}
+        accounts={bankCatalog?.accounts}
+        onImported={(accountKey) => {
+          if (!dossierId) setAccountSelection(accountKey ?? unassignedBankAccount);
+          setCatalogRevision(revision => revision + 1);
+          setSelectedMonth("all");
+          setSelectedYear("all");
+          setFilterDesc("");
+          setFilterCat("Toutes");
+          setFilterAmount("");
+          setActionFilter(null);
+          load();
+        }}
         initialFile={bankImportInitialFile}
         autoAnalyzeInitialFile={Boolean(bankImportInitialFile)}
       />}
@@ -419,96 +735,196 @@ export default function TransactionsPage({ dossierId: propDossierId }: { dossier
         <AllocateTransactionModal
           transaction={allocationTransaction}
           dossierId={dossierId}
+          startWithSearch={reconciliationView}
           onClose={() => setAllocationTransaction(null)}
           onSaved={load}
         />
       )}
+      {detailTransaction && (
+        <div className="fixed inset-0 z-[55] bg-black/30" onMouseDown={event => event.target === event.currentTarget && setDetailTransaction(null)}>
+          <aside ref={detailDialogRef} role="dialog" aria-modal="true" tabIndex={-1} className="absolute inset-y-0 right-0 flex w-full max-w-md flex-col bg-white shadow-2xl focus:outline-none" aria-label="Détail de la transaction">
+            <div className="flex items-start justify-between border-b border-black/5 px-5 py-4">
+              <div className="min-w-0">
+                <div className="text-[10px] font-semibold uppercase tracking-[0.6px] text-[#9CA3AF]">Mouvement bancaire</div>
+                <h2 className="mt-1 truncate text-[16px] font-bold text-[#1A1A2E]">{detailTransaction.description}</h2>
+                <p className="mt-1 text-[11px] text-[#6B7280]">{fmtDate(detailTransaction.date)} · {sourceLabel(detailTransaction.source)}</p>
+              </div>
+              <button type="button" onClick={() => setDetailTransaction(null)} className="rounded-lg p-2 text-[#9CA3AF] hover:bg-black/5 hover:text-[#1A1A2E]" aria-label="Fermer le détail">
+                <X size={18} />
+              </button>
+            </div>
+
+            <div className="min-h-0 flex-1 space-y-5 overflow-y-auto p-5">
+              <div className="grid grid-cols-2 gap-2.5">
+                <div className="rounded-xl border border-black/8 bg-[#FAFAF8] p-3">
+                  <div className="text-[9.5px] font-semibold uppercase tracking-wide text-[#9CA3AF]">Montant</div>
+                  <div className={`mt-1 text-[16px] font-bold ${detailTransaction.type === "income" ? "text-[#059669]" : "text-[#DC2626]"}`}>
+                    {detailTransaction.type === "income" ? "+" : "−"}{fmt(Math.abs(Number(detailTransaction.amount)), detailTransaction.currency || "MAD")}
+                  </div>
+                </div>
+                <div className="rounded-xl border border-black/8 bg-[#FAFAF8] p-3">
+                  <div className="text-[9.5px] font-semibold uppercase tracking-wide text-[#9CA3AF]">Comptabilité</div>
+                  <div className="mt-1 text-[12px] font-semibold text-[#1A1A2E]">
+                    {isPosted(detailTransaction) ? "Comptabilisé" : detailTransaction.workflow_status === "reviewed" ? "Prêt à comptabiliser" : "Non comptabilisé"}
+                  </div>
+                </div>
+              </div>
+
+              {detailTransaction.statement_balance_after != null && (
+                <HStack gap={2} hAlign="between" vAlign="center">
+                  <Text type="supporting">Solde après opération</Text>
+                  <Text type="supporting" color="primary" weight="semibold" hasTabularNumbers>
+                    {fmt(Number(detailTransaction.statement_balance_after), detailTransaction.currency || "MAD")}
+                  </Text>
+                </HStack>
+              )}
+
+              <section>
+                <label htmlFor="movement-detail-category" className="mb-1.5 block text-[10px] font-semibold uppercase tracking-wide text-[#6B7280]">Catégorie</label>
+                <select
+                  id="movement-detail-category"
+                  className="input w-full"
+                  value={detailTransaction.category ?? ""}
+                  disabled={updatingCategoryId !== null}
+                  onChange={event => updateTransactionCategory(detailTransaction, event.target.value)}
+                >
+                  <option value="" disabled>Choisir une catégorie</option>
+                  {allFormCats.map(category => <option key={category} value={category}>{category}</option>)}
+                </select>
+                {error && <p role="alert" className="mt-1.5 text-[10.5px] text-red-600">{error}</p>}
+                {isInternalTransfer(detailTransaction) && (
+                  <p className="mt-1.5 text-[10.5px] text-[#6B7280]">Ce transfert peut être traité sans facture associée.</p>
+                )}
+              </section>
+
+              <section className="rounded-xl border border-black/8">
+                <div className="border-b border-black/5 px-4 py-3 text-[10px] font-semibold uppercase tracking-wide text-[#6B7280]">Rapprochement et documents</div>
+                <div className="space-y-3 px-4 py-3 text-[12px]">
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-[#6B7280]">Montant rapproché</span>
+                    <strong>{fmt(Number(detailAllocation?.total ?? 0), detailTransaction.currency || "MAD")}</strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-[#6B7280]">Factures associées</span>
+                    <strong>{detailAllocation?.invoiceCount ?? 0}</strong>
+                  </div>
+                  <div className="flex items-center justify-between gap-4">
+                    <span className="text-[#6B7280]">Justificatifs joints</span>
+                    <strong>{detailDocumentCount}</strong>
+                  </div>
+                  {detailTransaction.reference && (
+                    <div className="flex items-center justify-between gap-4">
+                      <span className="text-[#6B7280]">Référence</span>
+                      <strong className="truncate">{detailTransaction.reference}</strong>
+                    </div>
+                  )}
+                </div>
+              </section>
+
+              {isMissingDocument(detailTransaction) && (
+                <div className="rounded-xl border border-amber-200 bg-amber-50 px-4 py-3">
+                  <div className="flex gap-2">
+                    <Info size={15} className="mt-0.5 shrink-0 text-amber-700" />
+                    <div>
+                      <p className="text-[11.5px] font-semibold text-amber-900">Aucun justificatif n’est joint</p>
+                      <p className="mt-1 text-[10.5px] leading-relaxed text-amber-800">Cela ne signifie pas automatiquement qu’une pièce est obligatoire. Ajoutez-en une si ce mouvement doit être justifié.</p>
+                    </div>
+                  </div>
+                  <Link href={supportingDocumentsHref} className="btn btn-outline mt-3 inline-flex w-full justify-center gap-1.5" onClick={() => setDetailTransaction(null)}>
+                    <Paperclip size={13} /> Ajouter un justificatif
+                  </Link>
+                </div>
+              )}
+              {canReviewWithoutInvoice(detailTransaction) && (
+                <section className="rounded-xl border border-black/8 p-4">
+                  <p className="text-[12px] font-medium text-[#374151]">{isInternalTransfer(detailTransaction) ? "Transfert entre comptes" : "Frais bancaires"}</p>
+                  <p className="mt-1 text-[11px] text-[#6B7280]">Vérifiez ce mouvement pour le traiter sans facture. Les justificatifs et la validation comptable restent accessibles.</p>
+                  <button type="button" data-permission="accounting:create" disabled={reviewingInvoice} onClick={() => reviewWithoutInvoice(detailTransaction)} className="btn btn-outline mt-3 inline-flex items-center gap-2">
+                    {reviewingInvoice ? <Loader2 size={13} className="animate-spin" /> : <CheckCircle size={13} />}
+                    {detailTransaction.invoice_not_required ? "Remettre à traiter" : "Vérifier sans facture"}
+                  </button>
+                </section>
+              )}
+            </div>
+
+            <div className="flex flex-wrap justify-end gap-2 border-t border-black/5 bg-[#FAFAF8] px-5 py-3.5">
+              {!isInternalTransfer(detailTransaction) && (
+                <button type="button" data-permission="accounting:create" className="btn btn-gold" onClick={() => { setAllocationTransaction(detailTransaction); setDetailTransaction(null); }}>
+                  <Link2 size={13} /> Rapprocher
+                </button>
+              )}
+              {!isPosted(detailTransaction) && (
+                <button type="button" data-permission="accounting:create" className="btn btn-outline" onClick={() => { openTransactionConfirmation(detailTransaction); setDetailTransaction(null); }}>
+                  Préparer l’écriture
+                </button>
+              )}
+            </div>
+          </aside>
+        </div>
+      )}
       {confirmingTransaction && (() => {
         const amount = Math.abs(Number(confirmingTransaction.amount));
         const isIncome = confirmingTransaction.type === "income";
-        const counterpartAccount = accountingAccount;
-        const selectableAccounts = cgncAccounts.filter(account => isIncome
-          ? account.code.startsWith("7") || account.code.startsWith("3") || account.code.startsWith("4")
-          : account.code.startsWith("6") || account.code.startsWith("2") || account.code.startsWith("4"));
-        const validCounterpartAccount = isValidAccountingAccountCode(accountingAccount, isIncome ? [3, 4, 7] : [2, 4, 6]);
-        const hasSupportingDocument = (allocationCounts[confirmingTransaction.id] ?? 0) > 0;
-        const validVatDecision = isIncome || vatStatus === "eligible" || ((vatStatus === "not_applicable" || vatStatus === "rejected") && reviewReason.trim().length > 0);
+        const allowedClasses = isIncome ? [3, 4, 7] : [2, 4, 6];
+        const selectableAccounts = cgncAccounts.filter(account => allowedClasses.includes(Number(account.code[0])));
+        const showCounterpart = !isIncome || (bankPostingPreview?.remainder ?? 0) > 0;
+        const validCounterpartAccount = !showCounterpart || isValidAccountingAccountCode(accountingAccount, allowedClasses);
+        const needsEvidence = isIncome && showCounterpart && accountingAccount !== bankReceiptSuspenseAccount;
+        const entries = isIncome ? bankPostingPreview && bankPreviewEntries(bankPostingPreview, accountingAccount) : [
+          { compte: accountingAccount, debit: amount, credit: 0, numero_piece: undefined },
+          { compte: accountingSettings.bankAccount, debit: 0, credit: amount, numero_piece: undefined },
+        ];
         return (
-          <div
-            className="fixed inset-0 z-[60] flex items-center justify-center bg-black/60 p-4"
-            onMouseDown={(event) => {
-              if (event.target === event.currentTarget && !bookingTransaction) setConfirmingTransaction(null);
-            }}
-          >
-            <div className="w-full max-w-2xl overflow-hidden rounded-2xl bg-white shadow-2xl">
-              <div className="flex items-start justify-between border-b border-gray-100 px-5 py-4">
-                <div>
-                  <h2 className="text-[16px] font-bold text-[#1A1A2E]">Vérifier et comptabiliser</h2>
-                  <p className="mt-0.5 text-[11px] text-[#8A909B]">Aucune écriture ne sera créée avant votre confirmation.</p>
-                </div>
-                <button disabled={bookingTransaction} onClick={() => setConfirmingTransaction(null)} className="rounded-md p-2 text-[#6B7280] hover:bg-gray-100 disabled:opacity-50"><X size={18} /></button>
-              </div>
-              <div className="grid gap-3 border-b border-gray-100 bg-[#FAFAF8] px-5 py-4 sm:grid-cols-3">
-                <div><div className="text-[10px] font-semibold uppercase text-[#9CA3AF]">Date</div><div className="mt-1 text-[12px] font-medium">{fmtDate(confirmingTransaction.date)}</div></div>
-                <div><div className="text-[10px] font-semibold uppercase text-[#9CA3AF]">Description</div><div className="mt-1 truncate text-[12px] font-medium">{confirmingTransaction.description}</div></div>
-                <div><div className="text-[10px] font-semibold uppercase text-[#9CA3AF]">Montant</div><div className="mt-1 text-[12px] font-semibold">{fmt(amount)}</div></div>
-              </div>
-              <div className="px-5 pt-5">
-                <label className="block">
-                  <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-[#8A909B]">Compte comptable</span>
-                  <input className={`input w-full font-mono ${validCounterpartAccount ? "" : "border-red-300"}`} list="transaction-account-options" inputMode="numeric" maxLength={12}
-                    value={accountingAccount} onChange={(event) => setAccountingAccount(event.target.value.replace(/\D/g, ""))} />
-                  <datalist id="transaction-account-options">{selectableAccounts.map(account => <option key={account.code} value={account.code}>{account.label}</option>)}</datalist>
-                  <span className={`mt-1 block text-[9.5px] ${validCounterpartAccount ? "text-[#9CA3AF]" : "text-[#DC2626]"}`}>
-                    {validCounterpartAccount ? getAccountLabel(accountingAccount) : "Saisissez un compte compatible de 4 à 12 chiffres."}
-                  </span>
-                </label>
-                {!isIncome && <div className="mt-4 grid gap-3 sm:grid-cols-2">
-                  <label className="block">
-                    <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-[#8A909B]">Traitement TVA</span>
-                    <select className="input w-full" value={vatStatus} onChange={(event) => setVatStatus(event.target.value as TransactionVatStatus)}>
-                      <option value="pending_evidence" disabled>À décider</option>
-                      <option value="eligible" disabled={!hasSupportingDocument}>TVA déductible · justificatif requis</option>
-                      <option value="not_applicable">Sans déduction de TVA</option>
-                      <option value="rejected">TVA rejetée</option>
-                    </select>
-                    <span className="mt-1 block text-[9.5px] text-[#9CA3AF]">
-                      {hasSupportingDocument
-                        ? "Le serveur vérifiera les montants HT, TVA, TTC et le fichier lié."
-                        : "Aucun document fournisseur lié : la TVA ne peut pas être déduite."}
-                    </span>
-                  </label>
-                  <label className="block">
-                    <span className="mb-1 block text-[10px] font-semibold uppercase tracking-wide text-[#8A909B]">Motif {vatStatus === "eligible" ? "(facultatif)" : "(requis)"}</span>
-                    <input className="input w-full" maxLength={500} placeholder="Ex. frais bancaire sans TVA" value={reviewReason} onChange={(event) => setReviewReason(event.target.value)} />
-                  </label>
-                </div>}
-              </div>
-              <div className="p-5">
-                <div className="mb-2 text-[11px] font-bold text-[#1A1A2E]">Aperçu de l’écriture · Journal BQ</div>
-                <div className="overflow-hidden rounded-lg border border-black/10">
-                  <table className="w-full text-[11px]">
-                    <thead className="bg-[#FAFAF8] text-[9.5px] uppercase text-[#9CA3AF]"><tr><th className="px-3 py-2 text-left">Compte</th><th className="px-3 py-2 text-left">Libellé</th><th className="px-3 py-2 text-right">Débit</th><th className="px-3 py-2 text-right">Crédit</th></tr></thead>
-                    <tbody className="divide-y divide-gray-100">
-                      <tr><td className="px-3 py-2 font-mono font-semibold text-[#C8924A]">{isIncome ? accountingSettings.bankAccount : counterpartAccount}</td><td className="px-3 py-2">{getAccountLabel(isIncome ? accountingSettings.bankAccount : counterpartAccount)}</td><td className="px-3 py-2 text-right font-semibold">{fmt(amount)}</td><td className="px-3 py-2 text-right text-[#9CA3AF]">—</td></tr>
-                      <tr><td className="px-3 py-2 font-mono font-semibold text-[#C8924A]">{isIncome ? counterpartAccount : accountingSettings.bankAccount}</td><td className="px-3 py-2">{getAccountLabel(isIncome ? counterpartAccount : accountingSettings.bankAccount)}</td><td className="px-3 py-2 text-right text-[#9CA3AF]">—</td><td className="px-3 py-2 text-right font-semibold">{fmt(amount)}</td></tr>
-                    </tbody>
-                  </table>
-                </div>
-                {!isIncome && vatStatus === "eligible" && <p className="mt-2 text-[10px] text-[#6B7280]">
-                  Après vérification du justificatif, la part de TVA sera débitée au compte {accountingSettings.recoverableTvaAccount}; le solde restera sur le compte de charge.
-                </p>}
-              </div>
-              {error && <p className="mx-5 mb-4 rounded-lg bg-[#FEE2E2] px-3 py-2 text-[12px] text-[#DC2626]">{error}</p>}
-              <div className="flex items-center justify-end gap-2 border-t border-gray-100 px-5 py-4">
-                <button disabled={bookingTransaction} onClick={() => setConfirmingTransaction(null)} className="btn btn-outline">Annuler</button>
-                <button disabled={bookingTransaction || !validCounterpartAccount || !validVatDecision} onClick={confirmTransactionBooking} className="btn btn-gold">
-                  {bookingTransaction ? <Loader2 size={14} className="animate-spin" /> : <CheckCircle size={14} />}
-                  {bookingTransaction ? "Comptabilisation…" : "Confirmer et créer l’écriture"}
-                </button>
-              </div>
-            </div>
-          </div>
+          <WorkspaceFormDrawer open saving={bookingTransaction} onClose={() => setConfirmingTransaction(null)}
+            title={isIncome ? "Comptabiliser l’encaissement" : reconciliationView ? "Saisir une opération" : "Vérifier et comptabiliser"}
+            subtitle={`${fmtDate(confirmingTransaction.date)} · ${confirmingTransaction.description} · ${fmt(amount, confirmingTransaction.currency || "MAD")}`}>
+            <VStack gap={4}>
+              {showCounterpart && <label className="grid gap-2">
+                <Text type="label">{bankPostingPreview?.allocated ? "Compte du solde non rapproché" : "Compte comptable"}</Text>
+                <input className="input w-full font-mono" list="transaction-account-options" inputMode="numeric" maxLength={12}
+                  value={accountingAccount} disabled={bookingTransaction}
+                  onChange={event => setAccountingAccount(event.target.value.replace(/\D/g, ""))} />
+                <datalist id="transaction-account-options">{selectableAccounts.map(account => (
+                  <option key={account.code} value={account.code}>{account.label}</option>
+                ))}</datalist>
+                <Text type="supporting">{validCounterpartAccount ? getAccountLabel(accountingAccount) : "Saisissez un compte compatible de 4 à 12 chiffres."}</Text>
+              </label>}
+              {needsEvidence && <label className="grid gap-2">
+                <Text type="label">Justificatif de l’affectation</Text>
+                <input className="input w-full" value={bankClassificationReason} maxLength={500} disabled={bookingTransaction}
+                  onChange={event => setBankClassificationReason(event.target.value)} placeholder="Référence du justificatif et motif" />
+              </label>}
+              {isIncome && !bankPostingPreview && !error && <Text type="supporting">Chargement de l’écriture…</Text>}
+              {entries && <section className="space-y-2">
+                <Text type="label">Aperçu de l’écriture · Journal BQ</Text>
+                <table className="w-full border-collapse text-sm">
+                  <thead className="border-b border-astryx-border">
+                    <tr><th scope="col" className="p-2 text-left">Compte</th><th scope="col" className="p-2 text-right">Débit</th><th scope="col" className="p-2 text-right">Crédit</th></tr>
+                  </thead>
+                  <tbody className="divide-y divide-astryx-border">
+                    {entries.map((line, index) => {
+                      const label = getAccountLabel(line.compte);
+                      return (
+                        <tr key={index}>
+                          <td className="p-2">{[line.compte, label !== line.compte && label, line.numero_piece].filter(Boolean).join(" · ")}</td>
+                          <td className="p-2 text-right">{line.debit ? fmt(line.debit) : "—"}</td>
+                          <td className="p-2 text-right">{line.credit ? fmt(line.credit) : "—"}</td>
+                        </tr>
+                      );
+                    })}
+                  </tbody>
+                </table>
+              </section>}
+              {error && <Banner status="error" title={error} role="alert" />}
+              <HStack gap={2} hAlign="end" wrap="wrap">
+                <Button label="Annuler" isDisabled={bookingTransaction} onClick={() => setConfirmingTransaction(null)} />
+                <Button label={bookingTransaction ? "Comptabilisation…" : "Confirmer et créer l’écriture"}
+                  variant="primary" isLoading={bookingTransaction}
+                  isDisabled={!validCounterpartAccount || !entries || (needsEvidence && !bankClassificationReason.trim())}
+                  data-permission="accounting:create" onClick={() => void confirmTransactionBooking()} />
+              </HStack>
+            </VStack>
+          </WorkspaceFormDrawer>
         );
       })()}
       {addTransactionOpen && (
@@ -530,8 +946,8 @@ export default function TransactionsPage({ dossierId: propDossierId }: { dossier
           >
             <div className="flex items-center justify-between border-b border-gray-100 px-5 py-4">
               <div>
-                <h2 id="new-transaction-title" className="font-semibold text-[#1A1A2E]">Nouvelle transaction</h2>
-                <p id="new-transaction-description" className="mt-0.5 text-[11px] text-[#9CA3AF]">Enregistrez un nouveau mouvement financier</p>
+                <h2 id="new-transaction-title" className="font-semibold text-[#1A1A2E]">Nouveau mouvement</h2>
+                <p id="new-transaction-description" className="mt-0.5 text-[11px] text-[#9CA3AF]">Ajoutez manuellement un mouvement bancaire</p>
               </div>
               <button
                 type="button"
@@ -578,11 +994,11 @@ export default function TransactionsPage({ dossierId: propDossierId }: { dossier
                   </select>
                 </div>
                 <div className="flex flex-col gap-1">
-                  <label className="label" htmlFor="new-transaction-amount">Montant (MAD)</label>
+                  <label className="label" htmlFor="new-transaction-amount">Montant ({activeBank?.currency ?? "MAD"})</label>
                   <input id="new-transaction-amount" type="number" step="0.01" className="input" placeholder="-500 ou 5000"
                     value={form.amount}
                     onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))} />
-                  <p className="text-[10.5px] text-[#9CA3AF]">Utilisez un montant négatif pour une dépense.</p>
+                  <p className="text-[10.5px] text-[#9CA3AF]">Utilisez un montant négatif pour une sortie bancaire.</p>
                 </div>
               </div>
 
@@ -598,7 +1014,7 @@ export default function TransactionsPage({ dossierId: propDossierId }: { dossier
                   disabled={saving}
                   className="btn bg-[#1A1A2E] text-white hover:bg-[#292941]"
                 >
-                  {saving ? "Enregistrement..." : "Ajouter la transaction"}
+                  {saving ? "Enregistrement..." : "Ajouter le mouvement"}
                 </button>
               </div>
             </form>
@@ -606,211 +1022,298 @@ export default function TransactionsPage({ dossierId: propDossierId }: { dossier
         </div>
       )}
 
-      {/* ─── Page header ──────────────────────────────────────────────────── */}
+      {dossierId ? (
       <div className="mb-5 flex flex-col items-stretch justify-between gap-4 xl:flex-row xl:items-center">
         <div className="flex items-center gap-2.5">
-          <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-            style={{ background: "rgba(200,146,74,0.12)" }}>
-            <ArrowLeftRight size={18} className="text-[#C8924A]" />
+          <div className="page-title-icon w-9 h-9 flex items-center justify-center flex-shrink-0">
+            <NAVIGATION_ICONS.transactions size={18} />
           </div>
           <div>
-            <h1 className="text-[18px] font-bold text-[#1A1A2E] leading-none">Transactions</h1>
-            <p className="text-[11px] text-[#9CA3AF] mt-0.5">Enregistrez et suivez vos mouvements financiers</p>
+            <h1 className="text-[18px] font-medium text-[#1A1A2E] leading-none">Transactions</h1>
+            <p className="text-[11px] text-[#9CA3AF] mt-0.5">Importez vos relevés, puis associez les transactions à leurs factures.</p>
           </div>
         </div>
-        <div className="flex flex-col gap-2 sm:flex-row sm:items-center xl:shrink-0">
-          <button
-            ref={addTransactionTriggerRef}
-            type="button"
-            data-permission="accounting:create"
-            className="inline-flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#D7DADF] bg-white px-3.5 text-[12px] font-medium text-[#374151] transition-colors hover:border-[#B8BEC8] hover:bg-[#F8F9FB] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8924A] sm:h-9 sm:w-[184px]"
-            onClick={openAddTransactionModal}
-          >
-            <Plus size={15} strokeWidth={1.75} aria-hidden="true" /> Nouvelle transaction
-          </button>
+        <div className="flex flex-wrap items-center gap-2 xl:shrink-0">
           {entitlements.features.bank_import && <div className="relative group">
-            <button type="button" data-permission="accounting:create" aria-describedby="bank-import-limits" className="inline-flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#111621] bg-[#111621] px-3.5 text-[12px] font-medium text-white transition-colors hover:border-[#25334B] hover:bg-[#25334B] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8924A] sm:h-9 sm:w-[184px]" onClick={() => setBankImportOpen(true)}>
-              <Upload size={15} strokeWidth={1.75} aria-hidden="true" /> Importer un relevé
+            <button type="button" data-permission="accounting:create" aria-describedby="bank-import-limits" className="workspace-action-filled inline-flex items-center justify-center whitespace-nowrap rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold" onClick={() => setBankImportOpen(true)}>
+              <Upload size={13} strokeWidth={1.75} aria-hidden="true" /> Importer un relevé
             </button>
-            <div id="bank-import-limits" role="tooltip" className="absolute right-0 top-full mt-1.5 bg-[#0D1526] text-white text-[11px] rounded-md px-2.5 py-1 whitespace-nowrap opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity pointer-events-none z-10">
+            <div id="bank-import-limits" role="tooltip" className="absolute left-0 top-full mt-1.5 bg-[#0D1526] text-white text-[11px] rounded-md px-2.5 py-1 whitespace-nowrap opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 transition-opacity pointer-events-none z-10 xl:left-auto xl:right-0">
               PDF max {BANK_STATEMENT_PDF_MAX_PAGES} pages · CSV max 200 lignes
             </div>
           </div>}
+          <details className="relative">
+            <summary ref={addTransactionTriggerRef} aria-label="Autres actions" className="workspace-action-outlined workspace-action-icon flex cursor-pointer list-none items-center justify-center rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold [&::-webkit-details-marker]:hidden"><MoreHorizontal size={13} aria-hidden="true" /></summary>
+            <div role="menu" className="absolute right-0 top-[calc(100%+6px)] z-50 min-w-[230px] rounded-lg border border-black/10 bg-white p-1.5 shadow-[0_12px_30px_rgba(13,21,38,0.14)]">
+              <button
+                type="button"
+                data-permission="accounting:create"
+                role="menuitem"
+                className="flex w-full items-center gap-2.5 rounded-md px-3 py-2.5 text-left text-[12px] font-medium text-[#374151] transition-colors hover:bg-[#F4F3ED] hover:text-[#111621]"
+                onClick={event => { event.currentTarget.closest("details")?.removeAttribute("open"); openAddTransactionModal(); }}
+              >
+                <Plus size={15} strokeWidth={1.75} aria-hidden="true" /> Ajouter manuellement
+              </button>
+            </div>
+          </details>
         </div>
       </div>
 
-      {/* KPIs + chart — current month */}
-      <div className="mb-4 grid grid-cols-1 items-stretch gap-2.5 lg:h-[210px] lg:grid-cols-[minmax(220px,0.65fr)_minmax(0,2fr)]">
-        <div className="grid h-[210px] min-h-0 grid-rows-[repeat(3,minmax(0,1fr))] gap-2.5 overflow-hidden">
-          <div className="kpi flex min-h-0 flex-col justify-center !px-4 !py-2">
-            <div className="kpi-label !mb-1">Encaissé <span className="ml-1 text-[10px] font-normal text-[#9CA3AF]">ce mois</span></div>
-            <div className="kpi-value !mb-0 !text-[20px] text-[#059669]">{fmt(income)}</div>
-          </div>
-          <div className="kpi flex min-h-0 flex-col justify-center !px-4 !py-2">
-            <div className="kpi-label !mb-1">Dépensé <span className="ml-1 text-[10px] font-normal text-[#9CA3AF]">ce mois</span></div>
-            <div className="kpi-value !mb-0 !text-[20px] text-[#DC2626]">{fmt(expense)}</div>
-          </div>
-          <div className="kpi flex min-h-0 flex-col justify-center !px-4 !py-2">
-            <div className="kpi-label !mb-1">Solde net <span className="ml-1 text-[10px] font-normal text-[#9CA3AF]">ce mois</span></div>
-            <div className={`kpi-value !mb-0 !text-[20px] ${balance >= 0 ? "text-[#1A1A2E]" : "text-[#DC2626]"}`}>{fmt(balance)}</div>
-          </div>
-        </div>
-        <div className="h-[210px] min-h-0 [&_.revenue-expense-chart]:h-full">
-          <RevenueExpenseChart data={chartData} periodLabel={currentMonthLabel} />
-        </div>
-      </div>
+      ) : (
+        <BankAccountHeader accounts={bankCatalog?.accounts ?? []} selected={selectedAccount}
+          onSelect={setAccountSelection} loading={bankCatalog === null} loadFailed={bankCatalog?.loadFailed ?? false}
+          statement={activeStatement} showBalance={!statementView && (!statementParam || Boolean(activeStatement))}
+          actions={(
+            <HStack gap={2} wrap="wrap" vAlign="center">
+              {!statementParam && <Button label="Ajouter un mouvement" icon={<Plus size={14} aria-hidden="true" />}
+                data-permission="accounting:create" onClick={openAddTransactionModal} />}
+              {entitlements.features.bank_import && (
+                <Button label="Importer un relevé" variant="primary" icon={<Upload size={14} aria-hidden="true" />}
+                  data-permission="accounting:create" onClick={() => setBankImportOpen(true)} />
+              )}
+            </HStack>
+          )} />
+      )}
 
-      {/* ─── Filters ─────────────────────────────────────────────────────── */}
-      <div className="relative mb-3 rounded-xl border border-[rgba(0,0,0,0.08)] bg-white p-4 pr-12"
-        style={{ boxShadow: "0 1px 3px rgba(0,0,0,0.06)" }}>
-        {hasFilter && (
-          <button
-            type="button"
-            onClick={() => {
-              setFilterDesc("");
-              setFilterCat("Toutes");
-              setFilterAmount("");
-              setFilterFrom("");
-              setFilterTo("");
-            }}
-            className="absolute right-3 top-3 flex h-7 w-7 items-center justify-center rounded-md text-[#9CA3AF] transition-colors hover:bg-[#F3F4F6] hover:text-[#374151]"
-            aria-label="Effacer les filtres"
-            title="Effacer les filtres"
-          >
-            <X size={15} />
-          </button>
-        )}
-        <div className="flex flex-wrap items-end gap-3">
-          {/* Description */}
-          <div className="flex flex-col gap-1 flex-1 min-w-[160px]">
-            <label className="text-[11px] font-semibold text-[#6B7280] uppercase tracking-[0.5px]">Recherche</label>
-            <input className="input" placeholder="Description, fournisseur, référence…" value={filterDesc}
-              onChange={(e) => setFilterDesc(e.target.value)} />
-          </div>
+      <TransactionsNavigation active={statementView ? "statements" : reconciliationView ? "reconciliation" : "list"} dossierId={dossierId}
+        month={selectedMonth} year={selectedYear} currency={activeCurrency} account={selectedAccount}
+        statement={activeStatement ? statementParam : null} />
 
-          {/* Catégorie */}
-          <div className="flex flex-col gap-1">
-            <label className="text-[11px] font-semibold text-[#6B7280] uppercase tracking-[0.5px]">Catégorie</label>
-            <select className="input" value={filterCat} onChange={(e) => setFilterCat(e.target.value)}>
-              {allFilterCats.map((c) => <option key={c}>{c}</option>)}
+      {statementView ? (
+        <BankStatementHistory statements={bankCatalog?.statements ?? []} selected={selectedAccount}
+          loading={bankCatalog === null} loadFailed={bankCatalog?.loadFailed ?? false} />
+      ) : statementParam && !activeStatement ? (
+        <Text as="p" type="supporting" role="status">
+          {bankCatalog === null ? "Chargement du relevé…" : "Ce relevé bancaire est introuvable ou indisponible."}
+        </Text>
+      ) : <>
+
+      {!loading && transactions.length > 0 && (
+        <>
+          <div className="mb-4 flex flex-col gap-2.5 border-y border-black/[0.07] py-2.5 xl:flex-row xl:items-center">
+            <div className="relative min-w-0 flex-1 xl:max-w-[320px]">
+              <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8B929D]" />
+              <input
+                type="search"
+                name="transaction-search"
+                autoComplete="off"
+                aria-label="Rechercher un mouvement"
+                value={filterDesc}
+                onChange={event => setFilterDesc(event.target.value)}
+                onKeyDown={event => { if (event.key === "Escape") setFilterDesc(""); }}
+                placeholder="Libellé, fournisseur ou référence…"
+                className="h-9 w-full rounded-lg border border-transparent bg-[#F3F4F5] pl-9 pr-9 text-[11.5px] text-[#1A1A2E] placeholder:text-[#8B929D] hover:bg-[#ECEEF0] focus-visible:border-gold focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/20"
+              />
+              {filterDesc && (
+                <button type="button" onClick={() => setFilterDesc("")} aria-label="Effacer la recherche" className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-[#8B929D] hover:bg-black/[0.05] hover:text-[#374151] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/30">
+                  <X size={13} aria-hidden="true" />
+                </button>
+              )}
+            </div>
+
+          {currencyOptions.length > 1 && (
+            <div className="w-full sm:w-auto">
+              <label htmlFor="transactions-currency" className="sr-only">Devise des mouvements</label>
+              <select id="transactions-currency" className="h-11 w-full rounded-lg border border-[#D7DADF] bg-white px-3 text-[12px] font-medium text-[#374151] sm:h-9 sm:w-[110px]" value={activeCurrency} onChange={event => setSelectedCurrency(event.target.value)}>
+                {currencyOptions.map(currency => <option key={currency} value={currency}>{currency}</option>)}
+              </select>
+            </div>
+          )}
+          <div className="w-full sm:w-auto">
+            <label htmlFor="transactions-month" className="sr-only">Mois des mouvements bancaires</label>
+            <select id="transactions-month" className="h-11 w-full rounded-lg border border-[#D7DADF] bg-white px-3 text-[12px] font-medium text-[#374151] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold sm:h-9 sm:w-[150px]" value={selectedMonth} onChange={event => setSelectedMonth(event.target.value)}>
+              <option value="all">Tous les mois</option>
+              {monthOptions.map(month => <option key={month.value} value={month.value}>{month.label}</option>)}
+            </select>
+          </div>
+          <div className="w-full sm:w-auto">
+            <label htmlFor="transactions-year" className="sr-only">Année des transactions</label>
+            <select id="transactions-year" className="h-11 w-full rounded-lg border border-[#D7DADF] bg-white px-3 text-[12px] font-medium text-[#374151] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold sm:h-9 sm:w-[150px]" value={selectedYear} onChange={event => setSelectedYear(event.target.value)}>
+              <option value="all">Toutes les années</option>
+              {yearOptions.map(year => <option key={year} value={year}>{year}</option>)}
             </select>
           </div>
 
-          {/* Montant */}
-          <div className="flex flex-col gap-1">
-            <label className="text-[11px] font-semibold text-[#6B7280] uppercase tracking-[0.5px]">Montant</label>
-            <input className="input" placeholder="ex: 1500" value={filterAmount}
-              onChange={(e) => setFilterAmount(e.target.value)} style={{ width: 120 }} />
-          </div>
+            <button type="button" aria-expanded={filtersOpen} aria-controls="transaction-filters" onClick={() => setFiltersOpen(!filtersOpen)} className="inline-flex h-9 items-center justify-center gap-2 rounded-lg border border-black/10 px-3 text-[12px] text-[#4B5563] hover:bg-[#F8F9FB]">
+              <SlidersHorizontal size={14} /> Filtres{hasAdvancedFilter ? " actifs" : ""}
+            </button>
 
-          {/* Date Du */}
-          <div className="flex flex-col gap-1">
-            <label className="text-[11px] font-semibold text-[#6B7280] uppercase tracking-[0.5px]">Du</label>
-            <input type="date" className="input" value={filterFrom}
-              onChange={(e) => setFilterFrom(e.target.value)} />
+            <div className="flex items-center gap-1.5 xl:ml-auto">
+              <span className="whitespace-nowrap text-[10.5px] text-[#9CA3AF]">{filtered.length} mouvement{filtered.length !== 1 ? "s" : ""}</span>
+              {hasFilter && (
+                <button type="button" onClick={() => { setFilterDesc(""); setFilterCat("Toutes"); setFilterAmount(""); setActionFilter(null); }} aria-label="Effacer tous les filtres" title="Effacer les filtres" className="flex h-9 w-9 flex-shrink-0 items-center justify-center rounded-lg text-[#7B828D] hover:bg-[#F1F2F4] hover:text-[#20252D] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/30">
+                  <X size={14} aria-hidden="true" />
+                </button>
+              )}
+            </div>
           </div>
+          {filtersOpen && (
+            <div id="transaction-filters" className="mb-4 flex flex-wrap gap-2 rounded-lg bg-[#F8F9FB] p-3">
+            <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 xl:flex-nowrap">
+              <label className="min-w-[180px] flex-1 xl:max-w-[220px]">
+                <span className="sr-only">Filtrer par catégorie</span>
+                <select
+                  className="h-9 w-full rounded-lg border border-black/[0.09] bg-white px-2.5 text-[10.5px] text-[#4B5563] shadow-[0_1px_1px_rgba(13,21,38,0.03)] focus-visible:border-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/20"
+                  value={filterCat}
+                  onChange={event => setFilterCat(event.target.value)}
+                >
+                  {allFilterCats.map(category => <option key={category}>{category}</option>)}
+                </select>
+              </label>
+              <label className="min-w-[120px] flex-1 xl:max-w-[150px]">
+                <span className="sr-only">Filtrer par montant</span>
+                <input
+                  inputMode="decimal"
+                  className="h-9 w-full rounded-lg border border-black/[0.09] bg-white px-2.5 text-[10.5px] text-[#4B5563] placeholder:text-[#8B929D] shadow-[0_1px_1px_rgba(13,21,38,0.03)] focus-visible:border-gold focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/20"
+                  placeholder="Montant…"
+                  value={filterAmount}
+                  onChange={event => setFilterAmount(event.target.value)}
+                />
+              </label>
+            </div>
 
-          {/* Date Au */}
-          <div className="flex flex-col gap-1">
-            <label className="text-[11px] font-semibold text-[#6B7280] uppercase tracking-[0.5px]">Au</label>
-            <input type="date" className="input" value={filterTo}
-              onChange={(e) => setFilterTo(e.target.value)} />
-          </div>
+              <label>
+                <span className="sr-only">Action à effectuer</span>
+                <select value={actionFilter ?? ""} onChange={event => setActionFilter((event.target.value || null) as BankActionFilter)} className="h-9 rounded-lg border border-black/10 bg-white px-3 text-[11px] text-[#4B5563]">
+                  <option value="">Toutes les actions</option>
+                  <option value="income_unmatched">À rapprocher</option>
+                  <option value="missing_document">Sans justificatif</option>
+                  <option value="uncategorized">À catégoriser</option>
+                </select>
+              </label>
+            </div>
+          )}
+        </>
+      )}
 
-          <div className="flex items-center gap-1.5 pb-[9px] ml-auto">
-            <Filter size={12} className="text-[#9CA3AF]" />
-            <span className="text-[11.5px] text-[#9CA3AF]">
-              {filtered.length} résultat{filtered.length !== 1 ? "s" : ""}
-            </span>
-          </div>
+
+      {loadError && (
+        <div role="alert" className="mb-4 rounded-xl border border-red-200 bg-red-50 px-4 py-3 text-[12px] text-red-700">{loadError}</div>
+      )}
+
+      {activeStatement && !loading && !loadError && accountTransactions.length === 0 ? (
+        <Text as="p" type="supporting" role="status">Aucun mouvement n’est rattaché à ce relevé.</Text>
+      ) : reconciliationView ? (!loadError && (
+        <TransactionReconciliation
+          key={JSON.stringify([statementParam, selectedAccount, activeCurrency, selectedMonth, selectedYear, filterDesc, filterCat, filterAmount, actionFilter])}
+          transactions={sorted} loading={loading || bankCatalog === null} revision={movementRevision}
+          isPosted={isPosted}
+          onDetails={transaction => { setError(null); setDetailTransaction(transaction); }}
+          onSearch={setAllocationTransaction}
+          onBook={openTransactionConfirmation}
+          onSaveMetadata={saveTransactionMetadata}
+          onSaved={load}
+        />
+      )) : !loading && !loadError && transactions.length === 0 && !activeBank ? (
+        <div className="rounded-xl border border-dashed border-[#D1D5DB] bg-white px-5 py-14 text-center">
+          <NAVIGATION_ICONS.transactions size={32} className="mx-auto text-gold" />
+          <h2 className="mt-3 text-[15px] font-semibold text-[#1A1A2E]">Commencez par importer un relevé bancaire</h2>
+          <p className="mx-auto mt-1 max-w-md text-[11.5px] leading-relaxed text-[#6B7280]">Mohasib organisera les mouvements, détectera les rapprochements possibles et vous aidera à retrouver les pièces associées.</p>
+          {entitlements.features.bank_import && (
+            <button type="button" onClick={() => setBankImportOpen(true)} className="btn workspace-action-filled mt-4"><Upload size={13} /> Importer un relevé</button>
+          )}
         </div>
-      </div>
-
-      {/* Table */}
-      <div className="tbl">
+      ) : (
+      <div className="tbl overflow-x-auto">
         <table>
           <thead>
-            <tr>
+            <tr className="[&_th>button]:uppercase">
               <SortableTh sortKey="date" label="Date" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
-              <SortableTh sortKey="description" label="Description" activeKey={sortKey} direction={sortDirection} onSort={handleSort} className="w-[290px] max-w-[290px]" />
+              <SortableTh sortKey="description" label="Description" activeKey={sortKey} direction={sortDirection} onSort={handleSort} className="w-[280px] max-w-[280px]" />
+              {dossierId ? <SortableTh sortKey="amount" label="Montant" activeKey={sortKey} direction={sortDirection} onSort={handleSort} align="right" /> : <>
+                <th>Référence</th>
+                <SortableTh sortKey="debit" label="Sorties" activeKey={sortKey} direction={sortDirection} onSort={handleSort} align="right" />
+                <SortableTh sortKey="credit" label="Entrées" activeKey={sortKey} direction={sortDirection} onSort={handleSort} align="right" />
+                <th>Statut comptable</th>
+              </>}
               <SortableTh sortKey="category" label="Catégorie" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
-              <SortableTh sortKey="source" label="Source" activeKey={sortKey} direction={sortDirection} onSort={handleSort} />
-              <th>Affectation</th>
-              <th>Contrôle</th>
-              <th>Comptabilisation</th>
-              <SortableTh sortKey="debit" label="Débit" activeKey={sortKey} direction={sortDirection} onSort={handleSort} align="left" />
-              <SortableTh sortKey="credit" label="Crédit" activeKey={sortKey} direction={sortDirection} onSort={handleSort} align="left" />
+              <th>Facture associée</th>
+              <th className="text-right">Action</th>
             </tr>
           </thead>
           <tbody>
             {loading && (
-              <tr><td colSpan={9} className="loading-cell">Chargement...</td></tr>
+              <tr><td colSpan={dossierId ? 6 : 9} className="loading-cell">Chargement...</td></tr>
             )}
             {!loading && filtered.length === 0 && (
-              <tr><td colSpan={9} className="text-center py-10 text-[#6B7280] text-[12px]">
-                {hasFilter ? "Aucun résultat" : "Aucune transaction"}
+              <tr><td colSpan={dossierId ? 6 : 9} className="text-center py-10 text-[#6B7280] text-[12px]">
+                {hasFilter ? "Aucune transaction ne correspond à ces filtres" : activeBank ? "Aucun mouvement pour ce compte sur la période." : "Aucune transaction sur cette période"}
               </td></tr>
             )}
-            {sorted.map((tx) => (
-              <tr key={tx.id}>
-                <td className="text-[#6B7280]">{fmtDate(tx.date)}</td>
-                <td className="w-[290px] max-w-[290px]">
-                  <span className="block truncate" title={tx.description}>{tx.description}</span>
-                </td>
-                <td>
-                  <span className={`badge ${tx.type === "income" ? "b-paid" : "b-draft"}`}>
-                    {tx.category ?? tx.type}
-                  </span>
-                </td>
-                <td>
-                  <span className={`badge ${tx.source === "bank_import" ? "b-paid" : "b-draft"}`}>
-                    {sourceLabel(tx.source)}
-                  </span>
-                </td>
-                <td>
-                  <button
-                    data-permission="accounting:create"
-                    onClick={() => setAllocationTransaction(tx)}
-                    className="inline-flex items-center gap-1.5 rounded-md border border-black/10 px-2 py-1 text-[10.5px] font-semibold text-[#374151] transition-colors hover:border-[#C8924A]/50 hover:bg-[#FFF9EF] hover:text-[#8A5D20]"
-                  >
-                    <Link2 size={11} />
-                    {allocationCounts[tx.id]
-                      ? `${allocationCounts[tx.id]} document${allocationCounts[tx.id] > 1 ? "s" : ""}`
-                      : "Non affectée"}
-                  </button>
-                </td>
-                <td>
-                  <span className={`badge ${tx.workflow_status === "posted" || tx.workflow_status === "reviewed" ? "b-paid" : "b-draft"}`}>
-                    {tx.workflow_status === "posted" ? "Validée" : tx.workflow_status === "reviewed" ? "Vérifiée" : allocationCounts[tx.id] ? "Affectée" : "À vérifier"}
-                  </span>
-                  {tx.type === "expense" && <div className="mt-1 text-[9.5px] text-[#6B7280]">
-                    {tx.vat_status === "eligible" ? "TVA justifiée" : tx.vat_status === "pending_evidence" ? "TVA en attente" : "TVA non déduite"}
-                  </div>}
-                </td>
-                <td>
-                  {tx.workflow_status === "posted" || bookedTransactionIds.has(tx.id) ? (
-                    <span className="badge b-paid">Comptabilisée</span>
-                  ) : (
-                    <button
-                      data-permission="accounting:create"
-                      onClick={() => openTransactionConfirmation(tx)}
-                      className="inline-flex items-center whitespace-nowrap rounded-md border border-emerald-600 px-2 py-1 text-[10.5px] font-semibold text-emerald-700 hover:bg-emerald-50"
-                    >
-                      Confirmer
-                    </button>
-                  )}
-                </td>
-                <td className={`text-left font-semibold ${tx.type === "expense" ? "text-[#DC2626]" : "text-[#9CA3AF]"}`}>
-                  {tx.type === "expense" ? fmt(Math.abs(Number(tx.amount))) : "—"}
-                </td>
-                <td className={`text-left font-semibold ${tx.type === "income" ? "text-[#059669]" : "text-[#9CA3AF]"}`}>
-                  {tx.type === "income" ? fmt(Math.abs(Number(tx.amount))) : "—"}
-                </td>
-              </tr>
-            ))}
+            {sorted.map((tx) => {
+              const category = isUncategorized(tx) ? "" : tx.category ?? "";
+              return (
+                <tr key={tx.id}>
+                  <td className="text-[#6B7280]">{fmtDate(tx.date)}</td>
+                  <td className="w-[280px] max-w-[280px]">
+                    <button type="button" onClick={() => { setError(null); setDetailTransaction(tx); }} className="block max-w-full truncate text-left hover:underline focus-visible:outline focus-visible:outline-2 focus-visible:outline-gold" title={tx.description}>{tx.description}</button>
+                    <span className="mt-0.5 block text-[9.5px] text-[#9CA3AF]">{sourceLabel(tx.source)}</span>
+                  </td>
+                  {dossierId ? (
+                    <td className={`text-right font-semibold ${tx.type === "income" ? "text-[#059669]" : "text-[#DC2626]"}`}>
+                      {tx.type === "income" ? "+" : "−"}{fmt(Math.abs(Number(tx.amount)), tx.currency || "MAD")}
+                    </td>
+                  ) : <>
+                    <td>{tx.bank_reference || tx.reference || "—"}</td>
+                    <td className="text-right tabular-nums">{tx.type === "expense" ? fmt(Number(tx.amount), tx.currency) : "—"}</td>
+                    <td className="text-right tabular-nums">{tx.type === "income" ? fmt(Number(tx.amount), tx.currency) : "—"}</td>
+                    <td><Text type="supporting" weight={isPosted(tx) ? "semibold" : undefined}>
+                      {isPosted(tx) ? "Comptabilisé" : tx.workflow_status === "reviewed" ? "À comptabiliser" : "À vérifier"}
+                    </Text></td>
+                  </>}
+                  <td className="!py-1">
+                    <Selector
+                      label="Catégorie"
+                      isLabelHidden
+                      variant="ghost"
+                      size="sm"
+                      presentation="adaptive"
+                      hasSearch
+                      searchPlaceholder="Rechercher une catégorie…"
+                      emptySearchText="Aucune catégorie trouvée"
+                      placeholder="À catégoriser"
+                      value={category}
+                      options={category && !allFormCats.includes(category) ? [category, ...allFormCats] : allFormCats}
+                      isDisabled={updatingCategoryId !== null}
+                      isLoading={updatingCategoryId === tx.id}
+                      containerClassName="w-fit max-w-full"
+                      controlClassName={`!px-0 !py-0 !text-xs ${category ? "" : "[&_button>span]:font-semibold [&_button>span]:!text-red-800 [html[data-theme=dark]_&_button>span]:!text-red-300"}`}
+                      renderValue={option => <Text type="supporting" color="primary" weight="semibold">{option.label}</Text>}
+                      onChange={value => void updateTransactionCategory(tx, value, toast.error)}
+                    />
+                  </td>
+                  <td>
+                    {allocationSummaries[tx.id]?.invoiceCount ? (
+                      <button type="button" onClick={() => setAllocationTransaction(tx)} className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-emerald-700 hover:underline"><ReceiptText size={11} /> {allocationSummaries[tx.id].invoiceCount} facture{allocationSummaries[tx.id].invoiceCount > 1 ? "s" : ""} rapprochée{allocationSummaries[tx.id].invoiceCount > 1 ? "s" : ""}</button>
+                    ) : linkedDocumentCounts[tx.id] ? (
+                      <button type="button" onClick={() => setAllocationTransaction(tx)} className="inline-flex items-center gap-1 text-[10.5px] font-semibold text-emerald-700 hover:underline"><Paperclip size={11} /> {linkedDocumentCounts[tx.id]} justificatif{linkedDocumentCounts[tx.id] > 1 ? "s" : ""} associé{linkedDocumentCounts[tx.id] > 1 ? "s" : ""}</button>
+                    ) : (
+                      <span className="text-[10.5px] text-[#9CA3AF]">{tx.invoice_not_required && canReviewWithoutInvoice(tx) ? "Vérifiée sans facture" : "Aucune facture associée"}</span>
+                    )}
+                    {Number(allocationSummaries[tx.id]?.total ?? 0) > 0 && isUnmatched(tx) && (
+                      <span className="mt-0.5 block text-[10px] text-amber-700">Rapprochement partiel</span>
+                    )}
+                  </td>
+                  <td>
+                    <div className="flex flex-wrap justify-end gap-2">
+                      {isUnmatched(tx) && !isInternalTransfer(tx) && (
+                        <button type="button" data-permission="accounting:create" onClick={() => setAllocationTransaction(tx)} className="inline-flex items-center gap-1 rounded-md border border-gray-300 px-2 py-1 text-[11px] font-medium text-gray-700 hover:bg-gray-50"><Link2 size={12} /> Rapprocher</button>
+                      )}
+                      {(canReviewWithoutInvoice(tx) || (!isUncategorized(tx) && !isUnmatched(tx))) && (
+                        <button type="button" onClick={() => { setError(null); setDetailTransaction(tx); }} className="inline-flex items-center gap-1 text-[11px] font-medium text-[#6B7280] hover:text-[#1A1A2E]">{needsAction(tx) ? "Vérifier" : "Voir le détail"} <ChevronRight size={12} /></button>
+                      )}
+                    </div>
+                  </td>
+                </tr>
+              );
+            })}
           </tbody>
         </table>
       </div>
+      )}
+      </>}
+
+
     </div>
   );
 }

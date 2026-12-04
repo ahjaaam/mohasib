@@ -1,0 +1,54 @@
+.card { margin: 16px 0 4px; padding: 20px; border: 0; border-radius: 14px; background: #FCFBF9; color: #303644; font-size: 13px; line-height: 1.7; overflow-wrap: anywhere; }
+.header { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+.header h3 { margin: 0; font-size: 15px; font-weight: 600; color: #202735; }
+.header p { margin: 3px 0 0; }
+.badge { background: #f4f1e9; border-radius: 20px; padding: 3px 9px; font-size: 11px; flex-shrink: 0; }
+.meta, .hint { font-size: 12px; color: #727783; margin: 12px 0; }
+.lines { margin: 16px 0; }
+.lines > div { display: flex; justify-content: space-between; gap: 12px; padding: 9px 0; border-bottom: 1px solid #f0efeb; }
+.lines strong { flex-shrink: 0; font-weight: 600; }
+.lines small { display: block; color: #727783; }
+.totals { margin: 12px 0; }
+.totals > div { display: flex; justify-content: space-between; gap: 12px; }
+.totals dd { margin: 0; }
+.totals > div:last-child { font-weight: 600; font-size: 16px; padding-top: 8px; }
+.email { border-top: 1px solid #eee; padding-top: 12px; }
+.email:first-child, .reminderEmail { border-top: 0; padding-top: 0; }
+.email p { margin: 4px 0; }
+.email .body { margin-top: 16px; padding-top: 16px; border-top: 1px solid #eee; white-space: pre-wrap; }
+.actions { display: flex; gap: 8px; flex-wrap: wrap; margin-top: 16px; }
+.card button, .actions a { border: 1px solid #ddd9d1; background: white; border-radius: 8px; padding: 8px 12px; color: #303644; font-size: 12px; font-weight: 500; cursor: pointer; text-decoration: none; }
+.card button:hover, .actions a:hover { background: #f7f5ef; }
+.card button:focus-visible, .actions a:focus-visible, .form input:focus-visible, .form textarea:focus-visible, .form select:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+.card .primary { background: #303644; color: white; border-color: #303644; }
+.card .primary:hover { background: #454c59; }
+.card button:disabled { opacity: .5; cursor: default; }
+.error { color: #a12d26; margin: 12px 0; }
+.receipt { border-top: 1px solid #e7e4dc; margin-top: 16px; padding-top: 12px; }
+.receipt p { margin: 0; }
+.receipt small { display: block; margin-top: 10px; color: #727783; }
+.form { display: grid; gap: 12px; margin-top: 16px; }
+.form label { display: grid; gap: 4px; font-size: 12px; }
+.form input, .form textarea, .form select { width: 100%; min-width: 0; border: 1px solid #d9d7d0; border-radius: 6px; padding: 8px; background: white; color: #303644; font: inherit; }
+.lineEditor { display: grid; grid-template-columns: minmax(0, 1fr) 70px 110px 80px; gap: 8px; border-bottom: 1px solid #eee; padding-bottom: 12px; }
+.amount { margin: 12px 0; }
+@media (max-width: 480px) { .card { padding: 14px; } .header { flex-direction: column; gap: 6px; } .lineEditor { grid-template-columns: 1fr 1fr; } .lineEditor > label:first-child { grid-column: 1 / -1; } .lines strong { flex-shrink: 1; text-align: right; } }
+.senderChoices { display: flex; flex-wrap: wrap; align-items: flex-start; width: 100%; gap: 8px; }
+.senderChoices .hint { margin: 5px 0 0; }
+.senderChoices a { color: #895a22; text-decoration: underline; }
+.senderChoices > button { justify-self: start; }
+.senderChoices label { flex-basis: 100%; display: grid; gap: 4px; font-size: 12px; }
+.senderChoices select { width: 100%; min-width: 0; border: 1px solid #d9d7d0; border-radius: 6px; padding: 8px; background: white; color: #303644; }
+.senderChoices select:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+.toolbar { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+.senderChoices > div { flex: 1 1 0; min-width: 0; }
+.senderChoices > div > button, .senderChoices > div > a:first-child { display: block; width: 100%; box-sizing: border-box; text-align: center; }
+
+.emailHeader { display: flex; align-items: center; justify-content: space-between; gap: 16px; }
+.emailDetails { min-width: 0; flex: 1; }
+.card .editAction { display: inline-flex; align-items: center; gap: 6px; flex-shrink: 0; padding: 4px 0; border: 0; border-radius: 0; background: transparent; color: #727783; font-size: 13px; font-weight: 400; }
+.card .editAction:hover { background: transparent; color: #303644; }
+
+.invoicePdf { display: block; width: 100%; height: 640px; margin-top: 16px; border: 0; border-radius: 8px; background: white; }
+@media (max-width: 480px) { .invoicePdf { height: 440px; } }

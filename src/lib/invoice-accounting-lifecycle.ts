@@ -12,3 +12,7 @@ export function isInvoiceBookableStatus(status: unknown) {
 export function canPermanentlyDeleteInvoice(status: unknown, invoiceType: unknown) {
   return invoiceType === "devis" || status === "draft";
 }
+
+export function requiresIssuanceBeforeSharing(status: unknown, invoiceType: unknown) {
+  return status === "draft" && invoiceType !== "devis";
+}

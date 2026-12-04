@@ -1,16 +1,15 @@
 "use client";
 
 import { useState, useEffect, useCallback } from "react";
-import { useSearchParams } from "next/navigation";
+import ArchiveExplorer from "@/components/ArchiveExplorer";
+import ArchiveFileIcon from "@/components/ArchiveFileIcon";
 import { createClient } from "@/lib/supabase/client";
 import toast from "react-hot-toast";
-import {
-  FolderOpen, Download, X, Plus,
-  Search, Loader2, FileArchive, FileText, Inbox, UploadCloud,
-} from "lucide-react";
+import { FolderOpen, Download, X, Plus, Loader2, FileArchive, FileText, Inbox, UploadCloud, Share2, Trash2 } from "lucide-react";
 import { useAccountOwnerId } from "@/hooks/useAccountOwner";
 import { translateError } from "@/lib/errors";
 import GoogleDriveIcon from "@/components/GoogleDriveIcon";
+import { NAVIGATION_ICONS } from "@/lib/navigation-icons";
 
 // ─── Types ────────────────────────────────────────────────────────────────────
 
@@ -21,8 +20,10 @@ interface ArchiveDoc {
   name: string;
   type: DocType;
   date: string;
+  addedAt?: string;
   url: string | null;
   mime_type?: string | null;
+  file_name?: string | null;
   amount?: number;
   subtitle: string;
   client?: string;
@@ -41,15 +42,15 @@ interface ArchiveDoc {
 
 function sourceMeta(doc: ArchiveDoc) {
   if (doc.type === "invoice") {
-    return { label: "Facturation", color: "#C8924A", bg: "#FAF3EA", Icon: FileText };
+    return { label: "Facturation", color: "var(--gold)", bg: "#FAF3EA", Icon: FileText };
   }
   if (doc.type === "recu") {
-    return { label: "Achats", color: "#C8924A", bg: "#FAF3EA", Icon: Inbox };
+    return { label: "Achats", color: "var(--gold)", bg: "#FAF3EA", Icon: Inbox };
   }
   if (doc.storage_provider === "google_drive" || doc.archive_id) {
-    return { label: "Google Drive", color: "#C8924A", bg: "#FAF3EA", Icon: GoogleDriveIcon };
+    return { label: "Google Drive", color: "var(--gold)", bg: "#FAF3EA", Icon: GoogleDriveIcon };
   }
-  return { label: "Ajout manuel", color: "#C8924A", bg: "#FAF3EA", Icon: UploadCloud };
+  return { label: "Ajout manuel", color: "var(--gold)", bg: "#FAF3EA", Icon: UploadCloud };
 }
 
 const DOC_CATEGORIES = [
@@ -57,9 +58,6 @@ const DOC_CATEGORIES = [
   "Contrat", "Attestation", "Relevé bancaire", "Autre",
 ];
 
-function fmtDate(d: string) {
-  return new Date(d).toLocaleDateString("fr-MA", { day: "numeric", month: "long", year: "numeric" });
-}
 function fmtAmt(n: number) { return n.toLocaleString("fr-MA") + " MAD"; }
 
 const PREVIEW_CACHE_LIMIT = 4;
@@ -122,7 +120,7 @@ function PreviewPanel({ doc, onClose, onDelete }: {
   onClose: () => void;
   onDelete: (doc: ArchiveDoc) => void;
 }) {
-  const { Icon, label, bg, color } = sourceMeta(doc);
+  const { label } = sourceMeta(doc);
   const isPdf = doc.mime_type?.includes("pdf") || doc.url?.includes(".pdf");
   const isImg = doc.mime_type?.startsWith("image/") || /\.(jpe?g|png|webp)$/i.test(doc.url ?? "");
   const previewable = isPdf || isImg;
@@ -150,13 +148,98 @@ function PreviewPanel({ doc, onClose, onDelete }: {
     return () => { active = false; };
   }, [doc.url, initialPreviewUrl, previewable]);
 
+  async function shareDoc() {
+    if (!doc.url) return;
+
+    const url = new URL(doc.url, window.location.origin).href;
+    if (navigator.share) {
+      try {
+        await navigator.share({ title: doc.name, url });
+        return;
+      } catch (error) {
+        if (error instanceof DOMException && error.name === "AbortError") return;
+      }
+    }
+
+    try {
+      await navigator.clipboard.writeText(url);
+      toast.success("Lien du document copié");
+    } catch {
+      toast.error("Impossible de partager ce document");
+    }
+  }
+
   return (
-    <div className="flex flex-col h-full bg-[#FAFAF6]">
+    <div className="flex flex-col h-full bg-[#FFFFFF]">
+      {/* Document toolbar */}
+      <div className="flex flex-shrink-0 items-center justify-between gap-3 border-b border-black/[0.08] bg-white px-3 py-2.5 sm:px-4">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <div className="flex h-8 w-8 flex-shrink-0 items-center justify-center">
+            <ArchiveFileIcon doc={doc} size={30} />
+          </div>
+          <div className="min-w-0">
+            <p className="truncate text-[12.5px] font-semibold text-[#1A1A2E]">{doc.name}</p>
+            <p className="truncate text-[10.5px] text-[#8B929D]">{label}</p>
+          </div>
+        </div>
+
+        <div className="flex flex-shrink-0 items-center gap-1.5">
+          {doc.url ? (
+            <a
+              href={doc.url}
+              download
+              aria-label="Télécharger le document"
+              className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-black/[0.10] bg-white px-2.5 text-[11px] font-medium text-[#374151] transition-colors hover:bg-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/30"
+              title="Télécharger le document"
+            >
+              <Download size={13} aria-hidden="true" />
+              <span className="hidden lg:inline">Télécharger</span>
+            </a>
+          ) : (
+            <button type="button" disabled aria-label="Téléchargement indisponible" className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-black/[0.08] px-2.5 text-[11px] font-medium text-[#9CA3AF] opacity-60" title="Téléchargement indisponible">
+              <Download size={13} aria-hidden="true" />
+              <span className="hidden lg:inline">Télécharger</span>
+            </button>
+          )}
+          <button
+            type="button"
+            data-permission="document:delete"
+            disabled={doc.type === "invoice"}
+            aria-label={doc.type === "invoice" ? "Suppression disponible depuis Facturation" : "Supprimer le document"}
+            onClick={() => onDelete(doc)}
+            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-red-200 bg-white px-2.5 text-[11px] font-medium text-red-600 transition-colors hover:bg-red-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-red-500/25 disabled:cursor-not-allowed disabled:border-black/[0.08] disabled:text-[#9CA3AF] disabled:opacity-60"
+            title={doc.type === "invoice" ? "Supprimez cette facture depuis Facturation" : "Supprimer le document"}
+          >
+            <Trash2 size={13} aria-hidden="true" />
+            <span className="hidden lg:inline">Supprimer</span>
+          </button>
+          <button
+            type="button"
+            disabled={!doc.url}
+            aria-label={doc.url ? "Partager le document" : "Partage indisponible"}
+            onClick={() => void shareDoc()}
+            className="inline-flex h-8 items-center justify-center gap-1.5 rounded-lg border border-black/[0.10] bg-white px-2.5 text-[11px] font-medium text-[#374151] transition-colors hover:bg-[#F3F4F6] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/30 disabled:cursor-not-allowed disabled:text-[#9CA3AF] disabled:opacity-60"
+            title={doc.url ? "Partager le document" : "Partage indisponible"}
+          >
+            <Share2 size={13} aria-hidden="true" />
+            <span className="hidden lg:inline">Partager</span>
+          </button>
+          <button
+            type="button"
+            onClick={onClose}
+            aria-label="Fermer le document"
+            className="ml-0.5 inline-flex h-8 w-8 items-center justify-center rounded-lg text-[#6B7280] transition-colors hover:bg-[#F3F4F6] hover:text-[#1A1A2E] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/30"
+          >
+            <X size={15} aria-hidden="true" />
+          </button>
+        </div>
+      </div>
+
       {/* Preview area */}
       <div className="flex-1 bg-[#F3F4F6] flex items-center justify-center overflow-hidden relative">
         {preview.status === "loading" ? (
           <div className="flex flex-col items-center gap-2 text-[#6B7280]" role="status" aria-live="polite">
-            <Loader2 size={24} className="animate-spin text-[#C8924A]" />
+            <Loader2 size={24} className="animate-spin text-gold" />
             <p className="text-[12px]">Chargement de l’aperçu…</p>
           </div>
         ) : preview.status === "error" ? (
@@ -203,88 +286,6 @@ function PreviewPanel({ doc, onClose, onDelete }: {
         )}
       </div>
 
-      {/* Metadata */}
-      <div className="flex-shrink-0 bg-white border-t border-[rgba(0,0,0,0.08)] p-4 overflow-y-auto" style={{ maxHeight: "45%" }}>
-        <div className="flex items-start justify-between mb-3">
-          <div className="min-w-0 flex-1 pr-3">
-            <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold px-2 py-0.5 rounded-full mb-1.5"
-              style={{ background: bg, color }}>
-              <Icon size={10} /> {label}
-            </span>
-            <h3 className="text-[14px] font-semibold text-[#1A1A2E] leading-snug">{doc.name}</h3>
-          </div>
-          <button onClick={onClose} className="text-[#6B7280] hover:text-[#1A1A2E] flex-shrink-0 mt-0.5">
-            <X size={16} />
-          </button>
-        </div>
-
-        <div className="space-y-1.5 text-[12.5px] mb-4">
-          <div className="flex justify-between">
-            <span className="text-[#6B7280]">Date</span>
-            <span className="font-medium">{fmtDate(doc.date)}</span>
-          </div>
-
-          {(doc.type === "recu" || doc.type === "invoice") && (
-            <>
-              {(doc.vendor || doc.client) && (
-                <div className="flex justify-between">
-                  <span className="text-[#6B7280]">{doc.type === "invoice" ? "Client" : "Fournisseur"}</span>
-                  <span className="font-medium">{doc.client ?? doc.vendor}</span>
-                </div>
-              )}
-              {doc.amount != null && (
-                <div className="flex justify-between font-semibold">
-                  <span className="text-[#6B7280]">Montant</span>
-                  <span className={doc.amount < 0 ? "text-[#DC2626]" : "text-[#059669]"}>
-                    {fmtAmt(Math.abs(doc.amount))}
-                  </span>
-                </div>
-              )}
-            </>
-          )}
-
-          {doc.type === "company_document" && (
-            <>
-              {doc.document_category && (
-                <div className="flex justify-between">
-                  <span className="text-[#6B7280]">Type</span>
-                  <span className="font-medium">{doc.document_category}</span>
-                </div>
-              )}
-              {doc.expiration_date && (
-                <div className="flex justify-between">
-                  <span className="text-[#6B7280]">Expiration</span>
-                  <span className="font-medium">{fmtDate(doc.expiration_date)}</span>
-                </div>
-              )}
-              {doc.notes && (
-                <div className="mt-1">
-                  <span className="text-[#6B7280] block mb-0.5">Notes</span>
-                  <p className="text-[12px] text-[#1A1A2E]">{doc.notes}</p>
-                </div>
-              )}
-            </>
-          )}
-        </div>
-
-        {/* Actions */}
-        <div className="flex items-center gap-2 flex-wrap">
-          {doc.url && (
-            <a href={doc.url} download className="btn btn-gold btn-sm">
-              <Download size={12} /> Télécharger
-            </a>
-          )}
-          {doc.type !== "invoice" && (
-            <button
-              data-permission="document:delete"
-              onClick={() => onDelete(doc)}
-              className="ml-auto text-[12px] text-[#DC2626] hover:underline"
-            >
-              Supprimer
-            </button>
-          )}
-        </div>
-      </div>
     </div>
   );
 }
@@ -352,7 +353,7 @@ function UploadModal({ dossierId, onClose, onUploaded }: {
 
         <div className="p-5 space-y-4">
           {/* Drop zone */}
-          <label className="block border-2 border-dashed border-[rgba(0,0,0,0.12)] rounded-xl p-5 text-center cursor-pointer hover:border-[#C8924A] transition-colors">
+          <label className="block border-2 border-dashed border-[rgba(0,0,0,0.12)] rounded-xl p-5 text-center cursor-pointer hover:border-gold transition-colors">
             <input type="file" className="hidden" accept=".pdf,.jpg,.jpeg,.png,.docx"
               onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
             {file ? (
@@ -375,7 +376,7 @@ function UploadModal({ dossierId, onClose, onUploaded }: {
                   className={`text-[11.5px] px-2.5 py-1 rounded-full border transition-colors ${
                     category === c
                       ? "bg-[#0D1526] text-white border-[#0D1526]"
-                      : "border-[rgba(0,0,0,0.12)] text-[#6B7280] hover:border-[#C8924A]"
+                      : "border-[rgba(0,0,0,0.12)] text-[#6B7280] hover:border-gold"
                   }`}>
                   {c}
                 </button>
@@ -404,7 +405,7 @@ function UploadModal({ dossierId, onClose, onUploaded }: {
 
         <div className="flex items-center justify-end gap-2.5 px-5 py-4 border-t border-[rgba(0,0,0,0.08)]">
           <button onClick={onClose} className="btn btn-outline">Annuler</button>
-          <button data-permission="document:create" onClick={handleUpload} disabled={!file || uploading} className="btn btn-gold">
+          <button data-permission="document:create" onClick={handleUpload} disabled={!file || uploading} className="btn workspace-action-filled">
             {uploading ? <Loader2 size={13} className="animate-spin" /> : <Plus size={13} />}
             Ajouter au coffre
           </button>
@@ -416,28 +417,20 @@ function UploadModal({ dossierId, onClose, onUploaded }: {
 
 // ─── Main page ────────────────────────────────────────────────────────────────
 
-type FolderKey = "all" | DocType;
-
-const FOLDERS: { key: FolderKey; label: string }[] = [
-  { key: "all",              label: "Tous les fichiers" },
-  { key: "invoice",          label: "Factures" },
-  { key: "recu",             label: "Pièces d'achat" },
-  { key: "company_document", label: "Entreprise" },
-];
-
 export default function ArchivePage({ dossierId }: { dossierId?: string } = {}) {
   const ownerId = useAccountOwnerId();
-  const searchParams = useSearchParams();
-  const requestedSearch = searchParams.get("search") ?? "";
   const [docs, setDocs] = useState<ArchiveDoc[]>([]);
   const [loading, setLoading] = useState(true);
   const [selected, setSelected] = useState<ArchiveDoc | null>(null);
-  const [folder, setFolder] = useState<FolderKey>("all");
-  const [searchState, setSearchState] = useState({ source: requestedSearch, value: requestedSearch });
-  const search = searchState.source === requestedSearch ? searchState.value : requestedSearch;
-  const setSearch = (value: string) => setSearchState({ source: requestedSearch, value });
   const [showUpload, setShowUpload] = useState(false);
   const supabase = createClient();
+
+  useEffect(() => {
+    if (!selected) return;
+    const close = (event: KeyboardEvent) => { if (event.key === "Escape") setSelected(null); };
+    document.addEventListener("keydown", close);
+    return () => document.removeEventListener("keydown", close);
+  }, [selected]);
 
   // ── Load ──────────────────────────────────────────────────────────────────
 
@@ -448,8 +441,8 @@ export default function ArchivePage({ dossierId }: { dossierId?: string } = {}) 
 
     const [invoiceRes, recRes, cdRes] = await Promise.all([
       (dossierId
-        ? supabase.from("invoices").select("id,invoice_number,issue_date,total,currency,invoice_type,clients(name)").eq("dossier_id", dossierId)
-        : supabase.from("invoices").select("id,invoice_number,issue_date,total,currency,invoice_type,clients(name)").eq("user_id", ownerId).is("dossier_id", null)
+        ? supabase.from("invoices").select("id,invoice_number,issue_date,created_at,total,currency,invoice_type,clients(name)").eq("dossier_id", dossierId)
+        : supabase.from("invoices").select("id,invoice_number,issue_date,created_at,total,currency,invoice_type,clients(name)").eq("user_id", ownerId).is("dossier_id", null)
       ).or("invoice_type.is.null,invoice_type.eq.facture").order("issue_date", { ascending: false }),
       (dossierId
         ? supabase.from("receipts").select("*").eq("user_id", ownerId).eq("dossier_id", dossierId)
@@ -473,6 +466,7 @@ export default function ArchivePage({ dossierId }: { dossierId?: string } = {}) 
         name: invoice.invoice_number || "Facture",
         type: "invoice",
         date: invoice.issue_date,
+        addedAt: invoice.created_at,
         url: `/api/invoices/${invoice.id}/pdf?preview=1`,
         mime_type: "application/pdf",
         amount: total,
@@ -492,6 +486,7 @@ export default function ArchivePage({ dossierId }: { dossierId?: string } = {}) 
         date: rec.created_at,
         url: `/api/receipts/${rec.id}/content`,
         mime_type: rec.mime_type ?? undefined,
+        file_name: rec.file_name,
         amount: amount ?? undefined,
         subtitle: amount != null ? `${Math.abs(amount).toLocaleString("fr-MA")} MAD` : rec.file_name ?? "",
         vendor: vendor ?? undefined,
@@ -508,6 +503,7 @@ export default function ArchivePage({ dossierId }: { dossierId?: string } = {}) 
         date: cd.created_at,
         url: `/api/archive/documents/${cd.id}/content`,
         mime_type: cd.mime_type,
+        file_name: cd.file_name,
         subtitle: cd.document_category ?? "",
         document_category: cd.document_category,
         expiration_date: cd.expiration_date,
@@ -525,9 +521,6 @@ export default function ArchivePage({ dossierId }: { dossierId?: string } = {}) 
 
   useEffect(() => { load(); }, [load]);
 
-  function selectDoc(doc: ArchiveDoc) {
-    setSelected(doc);
-  }
 
   // ── Delete ────────────────────────────────────────────────────────────────
 
@@ -553,26 +546,6 @@ export default function ArchivePage({ dossierId }: { dossierId?: string } = {}) 
     toast.success("Document supprimé");
   }
 
-  // ── Filter ────────────────────────────────────────────────────────────────
-
-  const filtered = docs.filter((d) => {
-    if (folder !== "all" && d.type !== folder) return false;
-    if (search.trim()) {
-      const q = search.toLowerCase();
-      return (
-        d.name.toLowerCase().includes(q) ||
-        (d.vendor ?? "").toLowerCase().includes(q) ||
-        d.subtitle.toLowerCase().includes(q)
-      );
-    }
-    return true;
-  });
-
-  const countFor = (key: FolderKey) =>
-    key === "all" ? docs.length : docs.filter((doc) => doc.type === key).length;
-
-  // ─────────────────────────────────────────────────────────────────────────
-
   return (
     <>
       {showUpload && (
@@ -583,148 +556,38 @@ export default function ArchivePage({ dossierId }: { dossierId?: string } = {}) 
         />
       )}
 
-      <div className="flex h-[calc(100%+32px)] w-[calc(100%+32px)] min-h-0 -m-4 overflow-hidden md:h-[calc(100%+42px)] md:w-[calc(100%+44px)] md:-mx-[22px] md:-mt-[24px] md:-mb-[18px] md:border-l md:border-[#E5E5E1]">
+      <div className="flex h-[calc(100%+32px)] w-[calc(100%+32px)] min-h-0 -m-4 overflow-hidden md:h-[calc(100%+34px)] md:w-[calc(100%+44px)] md:-mx-[22px] md:-mb-[16px] md:-mt-[18px]">
 
-        {/* ── Left Panel ──────────────────────────────────────────────────── */}
-        <div className={`${selected ? "hidden md:flex" : "flex"} w-full min-w-0 flex-shrink-0 flex-col overflow-hidden bg-white md:w-[38%] md:min-w-[280px] md:border-r md:border-[rgba(0,0,0,0.08)]`}>
-
-          {/* Page header */}
-          <div className="px-3.5 pt-3.5 pb-3 border-b border-[rgba(0,0,0,0.06)] flex-shrink-0">
-            <div className="flex items-center justify-between gap-3">
-              <div className="flex min-w-0 items-center gap-2.5">
-                <div className="w-9 h-9 flex items-center justify-center flex-shrink-0"
-                  style={{ background: "rgba(200,146,74,0.12)" }}>
-                  <FolderOpen size={18} className="text-[#C8924A]" />
-                </div>
-                <div className="min-w-0">
-                  <h1 className="text-[18px] font-bold text-[#1A1A2E] leading-none">Archive</h1>
-                  <p className="truncate text-[11px] text-[#9CA3AF] mt-0.5">Documents et pièces justificatives</p>
-                </div>
-              </div>
-              <button
-                data-permission="document:create"
-                onClick={() => setShowUpload(true)}
-                className="ui-control inline-flex h-11 flex-shrink-0 items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#111621] bg-[#111621] px-3.5 text-[12px] font-medium text-white transition-colors hover:border-[#25334B] hover:bg-[#25334B] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8924A] sm:h-9"
-              >
-                <Plus size={15} strokeWidth={1.75} aria-hidden="true" /> Ajouter
-              </button>
-            </div>
-          </div>
-
-          {/* Search + Add */}
-          <div className="px-3.5 pt-3.5 pb-2 flex-shrink-0">
-            <div className="relative">
-              <Search size={13} className="absolute left-2.5 top-1/2 -translate-y-1/2 text-[#6B7280]" />
-              <input
-                className="input pl-8 text-[12px] h-full"
-                placeholder="Rechercher un document..."
-                value={search}
-                onChange={(e) => setSearch(e.target.value)}
-              />
-            </div>
-            <p className="text-[10.5px] text-[#6B7280] mt-1.5 pl-0.5">
-              {filtered.length} document{filtered.length !== 1 ? "s" : ""}
-            </p>
-          </div>
-
-          {/* Folder navigation */}
-          <div className="tabs mb-0 flex-shrink-0 overflow-x-auto">
-            {FOLDERS.map(({ key, label }) => (
-              <button
-                key={key}
-                type="button"
-                onClick={() => {
-                  setFolder(key);
-                  setSelected(null);
-                }}
-                aria-pressed={folder === key}
-                className={`tab flex flex-shrink-0 items-center gap-1 whitespace-nowrap ${folder === key ? "active" : ""}`}
-              >
-                {label}
-                <span className="rounded-full bg-[rgba(0,0,0,0.06)] px-1.5 py-0.5 text-[9.5px]">
-                  {countFor(key)}
-                </span>
-              </button>
-            ))}
-          </div>
-
-          {/* List */}
-          <div className="flex-1 overflow-y-auto">
-            {loading && (
-              <div className="loading-state">
-                Chargement des documents…
-              </div>
-            )}
-
-            {!loading && filtered.length === 0 && (
-              <div className="empty-state">
-                <FolderOpen size={32} className="text-[#6B7280]/30 mx-auto mb-2" />
-                <p className="text-[12.5px] text-[#6B7280]">
-                  {search ? "Aucun résultat" : "Aucun document"}
-                </p>
-              </div>
-            )}
-
-            {!loading && filtered.map((doc) => {
-              const { Icon, bg, color, label } = sourceMeta(doc);
-              const isSelected = selected?.id === doc.id;
-
-              return (
-                <button
-                  key={doc.id}
-                  onClick={() => selectDoc(doc)}
-                  onMouseEnter={() => prefetchPreview(doc)}
-                  onFocus={() => prefetchPreview(doc)}
-                  aria-pressed={isSelected}
-                  className={`mx-2 my-1 flex w-[calc(100%-16px)] items-start gap-2.5 rounded-lg px-3 py-2.5 text-left transition-colors ${
-                    isSelected
-                      ? "bg-[#F3F4F6] shadow-[inset_0_0_0_1px_rgba(17,24,39,0.10)]"
-                      : "hover:bg-[#FAFAF6]"
-                  }`}
-                >
-                  {/* Icon */}
-                  <div className="mt-0.5 flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg"
-                    style={{ background: bg }}>
-                    <Icon size={14} style={{ color }} />
-                  </div>
-
-                  {/* Content */}
-                  <div className="min-w-0 flex-1">
-                    <div className="flex items-center justify-between gap-1">
-                      <p className="text-[12.5px] font-medium text-[#1A1A2E] truncate leading-snug">{doc.name}</p>
-                      <span className="text-[10px] text-[#6B7280] flex-shrink-0 whitespace-nowrap">
-                        {new Date(doc.date).toLocaleDateString("fr-MA", { day: "numeric", month: "short" })}
-                      </span>
-                    </div>
-                    <div className="mt-0.5 flex min-w-0 items-center gap-1.5 text-[10.5px] text-[#6B7280]">
-                      <span className="flex-shrink-0 font-medium" style={{ color }}>{label}</span>
-                      {doc.subtitle && <span aria-hidden="true" className="text-[#D1D5DB]">·</span>}
-                      <p className="truncate">{doc.subtitle}</p>
-                    </div>
-                  </div>
-                </button>
-              );
-            })}
-          </div>
-
+        <div className="flex min-h-0 min-w-0 flex-1 flex-col">
+          <header className="flex items-center justify-between px-5 py-4">
+            <div className="flex items-center gap-2.5"><div className="page-title-icon flex h-9 w-9 shrink-0 items-center justify-center"><NAVIGATION_ICONS.archive size={18} /></div><div><h1 className="text-[18px] font-medium leading-none text-[#1A1A2E]">Archive</h1><p className="mt-0.5 text-[11px] text-[#9CA3AF]">Documents et pièces justificatives</p></div></div>
+            <button data-permission="document:create" onClick={() => setShowUpload(true)} className="workspace-action-filled flex items-center rounded-lg"><Plus size={13} />Ajouter un fichier</button>
+          </header>
+          {ownerId && <ArchiveExplorer key={ownerId + ":" + (dossierId || "main")} scope={ownerId + ":" + (dossierId || "main")} docs={docs} loading={loading} onOpen={(id) => {
+            const doc = docs.find((item) => item.id === id);
+            if (doc) { prefetchPreview(doc); setSelected(doc); }
+          }} />}
         </div>
 
         {/* ── Right Panel ─────────────────────────────────────────────────── */}
-        <div className={`${selected ? "block" : "hidden md:block"} min-w-0 flex-1 overflow-hidden`}>
-          {selected ? (
-            <PreviewPanel
-              key={selected.id}
-              doc={selected}
-              onClose={() => setSelected(null)}
-              onDelete={deleteDoc}
-            />
-          ) : (
-            <div className="flex flex-col items-center justify-center h-full text-center p-8">
-              <FolderOpen size={56} className="text-[#6B7280]/20 mb-4" />
-              <p className="text-[14px] font-medium text-[#6B7280]">Sélectionnez un document</p>
-              <p className="text-[12px] text-[#6B7280]/60 mt-1">Cliquez sur un fichier pour le prévisualiser</p>
-            </div>
-          )}
+        {selected && <div className="fixed inset-0 z-40 bg-black/20" onClick={() => setSelected(null)} />}
+        <div role={selected ? "dialog" : undefined} aria-modal={selected ? true : undefined} aria-label="Aperçu du document" className={`${selected ? "block" : "hidden"} fixed inset-y-0 right-0 z-50 w-full max-w-[760px] overflow-hidden bg-white shadow-2xl`}>
+          <div className="archive-preview-card h-full overflow-hidden border border-black/[0.08] bg-white">
+            {selected ? (
+              <PreviewPanel
+                key={selected.id}
+                doc={selected}
+                onClose={() => setSelected(null)}
+                onDelete={deleteDoc}
+              />
+            ) : (
+              <div className="flex flex-col items-center justify-center h-full text-center p-8">
+                <FolderOpen size={56} className="text-[#6B7280]/20 mb-4" />
+                <p className="text-[14px] font-medium text-[#6B7280]">Sélectionnez un document</p>
+                <p className="text-[12px] text-[#6B7280]/60 mt-1">Cliquez sur un fichier pour le prévisualiser</p>
+              </div>
+            )}
+          </div>
         </div>
       </div>
     </>

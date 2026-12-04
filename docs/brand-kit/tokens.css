@@ -1,0 +1,38 @@
+/* Reference variables only. Proposed tokens are explicitly named. */
+:root {
+  --mohasib-brand-gold: #C8924A;
+  --mohasib-ink: #111621;
+  --mohasib-navy: #0D1526;
+  --mohasib-text-primary: #1A1A2E;
+  --mohasib-text-secondary: #374151;
+  --mohasib-text-muted: #6B7280;
+  --mohasib-canvas: #FFFFFF;
+  --mohasib-chrome: #F4F3EE;
+  --mohasib-action-sand: #F4E9CD;
+  --mohasib-surface-warm: #F0EDE5;
+  --mohasib-utility-fill: #F1F2F3;
+  --mohasib-utility-border: #D7DADF;
+  --mohasib-table-header: #F3F4F6;
+  --mohasib-copper-legacy: #976224;
+  --mohasib-proposed-text-accent: #875C27;
+  --mohasib-proposed-focus: #0D1526;
+  --mohasib-radius-structure: 0px;
+  --mohasib-radius-input: 6px;
+  --mohasib-radius-button: 8px;
+  --mohasib-radius-table: 12px;
+  --mohasib-radius-chrome: 16px;
+  --mohasib-radius-assistant: 18px;
+  --mohasib-radius-pill: 9999px;
+  --mohasib-control-default: 40px;
+  --mohasib-control-compact: 32px;
+  --mohasib-control-mobile-current: 42px;
+  --mohasib-control-touch-proposed: 44px;
+  --mohasib-space-card: 24px;
+  --mohasib-space-section: 28px;
+  --mohasib-sidebar-expanded: 210px;
+  --mohasib-sidebar-collapsed: 56px;
+  --mohasib-topbar: 56px;
+  --mohasib-font-ui: "Plus Jakarta Sans", sans-serif;
+  --mohasib-font-wordmark: "Manrope", sans-serif;
+  --mohasib-motion-feedback: 150ms ease;
+}

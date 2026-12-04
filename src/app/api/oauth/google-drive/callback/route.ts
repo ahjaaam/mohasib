@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { createClient } from "@/lib/supabase/server";
-import { encodeTokenPayload } from "@/lib/email-oauth";
+import { encodeTokenPayload, oauthRedirect } from "@/lib/email-oauth";
 import {
   createDriveFolder,
   driveClientForToken,
@@ -11,10 +11,7 @@ import {
 } from "@/lib/google-drive";
 
 function redirectAndClear(request: Request, params: Record<string, string>) {
-  const url = new URL("/parametres", request.url);
-  url.searchParams.set("tab", "integrations");
-  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
-  const response = NextResponse.redirect(url);
+  const response = NextResponse.redirect(oauthRedirect(request, params));
   response.cookies.set(googleDriveStateCookieName(), "", {
     httpOnly: true,
     secure: process.env.NODE_ENV === "production",

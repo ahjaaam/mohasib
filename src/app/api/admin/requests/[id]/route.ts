@@ -12,7 +12,8 @@ export async function POST(request: Request, { params }: { params: Promise<{ id:
   const table = custom ? "custom_requests" : "upgrade_requests";
   const { data: item } = await admin!.from(table).select("*").eq("id", id).maybeSingle();
   if (!item) return NextResponse.json({ message: "Demande introuvable" }, { status: 404 });
-  await admin!.from(table).update({ status }).eq("id", id);
+  const { error: updateError } = await admin!.from(table).update({ status }).eq("id", id);
+  if (updateError) return NextResponse.json({ message: "Enregistrement impossible" }, { status: 500 });
   await logAdminAudit({ adminEmail: user!.email!, action: "REQUEST_STATUS", entityType: table, entityId: id, entityLabel: item.email || item.requested_plan, companyId: item.company_id, oldValues: { status: item.status }, newValues: { status } });
   return NextResponse.json({ ok: true });
 }

@@ -76,7 +76,7 @@ export async function POST(req: NextRequest) {
       const { invoiceId, finalizeDraft } = body as { invoiceId: string; finalizeDraft?: boolean };
       let invoiceQuery = supabase
         .from("invoices")
-        .select("id, invoice_number, issue_date, currency, invoice_type, status, total, subtotal, tax_amount, tax_rate, discount_type, discount_amount, items, clients(name)")
+        .select("id, invoice_number, issue_date, currency, invoice_type, status, total, subtotal, tax_amount, tax_rate, discount_type, discount_amount, items, updated_at, clients(name)")
         .eq("id", invoiceId);
       invoiceQuery = dossierId ? invoiceQuery.eq("dossier_id", dossierId) : invoiceQuery.is("dossier_id", null);
       const { data: inv } = await invoiceQuery.single();
@@ -87,6 +87,9 @@ export async function POST(req: NextRequest) {
         return NextResponse.json({ error: "Seules les factures en MAD peuvent être comptabilisées." }, { status: 409 });
       }
       const isDraftFinalization = inv.status === "draft" && finalizeDraft === true;
+      if (isDraftFinalization && !inv.updated_at) {
+        return NextResponse.json({ error: "La version du document est indisponible. Rechargez-le avant de réessayer." }, { status: 409 });
+      }
       if (!isDraftFinalization && !isInvoiceBookableStatus(inv.status)) {
         return NextResponse.json(
           { error: "invoice_not_finalized", message: "Un brouillon ne peut pas être comptabilisé." },
@@ -111,6 +114,7 @@ export async function POST(req: NextRequest) {
         clients: (inv as any).clients,
       }, companyId, dossierId ?? null, accountingSettings as Partial<AccountingSettings> | null, {
         finalizeDraftInvoice: isDraftFinalization,
+        invoiceRevision: isDraftFinalization ? inv.updated_at : undefined,
       });
 
       await logAudit({
@@ -243,9 +247,11 @@ export async function POST(req: NextRequest) {
 
     // ── Bank transaction booking ───────────────────────────────────────────────
     if (type === "bank") {
-      const { transactionIds, accountOverrides = {} } = body as {
+      const { transactionIds, accountOverrides = {}, preview = false, expectedEntries } = body as {
         transactionIds: string[];
         accountOverrides?: Record<string, string>;
+        preview?: boolean;
+        expectedEntries?: unknown[];
       };
       if (!transactionIds?.length) {
         return NextResponse.json({ error: "transactionIds requis" }, { status: 400 });
@@ -264,7 +270,43 @@ export async function POST(req: NextRequest) {
       if (txs?.some(tx => (tx.currency ?? "MAD").toUpperCase() !== "MAD")) {
         return NextResponse.json({ error: "Seuls les mouvements en MAD peuvent être comptabilisés." }, { status: 409 });
       }
+      if (preview && (txs?.length !== 1 || txs[0].type !== "income")) {
+        return NextResponse.json({ error: "Sélectionnez un encaissement pour afficher son écriture." }, { status: 400 });
+      }
+      const postedTransactions = [];
       for (const tx of (txs ?? [])) {
+        if (tx.type === "income") {
+          const { data, error } = await supabase.rpc("post_bank_receipt", {
+            p_transaction: tx.id,
+            p_company: companyId,
+            p_dossier: dossierId ?? null,
+            p_counterpart: accountOverrides[tx.id] ?? tx.counterpart_account,
+            p_preview: preview,
+            p_expected_entries: expectedEntries ?? null,
+          });
+          if (error) {
+            const messages: Record<string, string> = {
+              bank_receipt_unavailable: "Encaissement introuvable.",
+              bank_receipt_invalid: "L’encaissement doit être en MAD, positif et daté au plus tard d’aujourd’hui.",
+              bank_receipt_review_required: "Vérifiez l’encaissement avant sa comptabilisation.",
+              bank_receipt_confirm_allocation: "Confirmez ou liez le règlement de la facture avant de comptabiliser l’encaissement.",
+              bank_receipt_invoice_posting_required: "Comptabilisez les factures rapprochées avant de comptabiliser leur règlement.",
+              bank_receipt_legacy_entry: "Une écriture existe déjà pour cet encaissement. Vérifiez-la dans les écritures.",
+              bank_receipt_already_posted: "Cet encaissement est déjà comptabilisé.",
+              bank_receipt_preview_changed: "L’écriture a changé. Rouvrez l’aperçu avant de confirmer.",
+              bank_receipt_counterpart_invalid: "Sélectionnez un compte comptable compatible.",
+              bank_receipt_classification_evidence_required: "Indiquez le justificatif qui motive l’affectation du solde.",
+              bank_receipt_invalid_allocation: "Vérifiez les affectations confirmées de cet encaissement.",
+              period_locked: "La période comptable est verrouillée.",
+            };
+            const code = error.message;
+            if (!messages[code]) throw error;
+            return NextResponse.json({ error: messages[code] }, { status: code === "period_locked" ? 423 : 409 });
+          }
+          if (preview) return NextResponse.json(data);
+          if (!data?.replayed) postedTransactions.push(tx);
+          continue;
+        }
         if (tx.workflow_status !== "reviewed") {
           return NextResponse.json({ error: `La transaction ${tx.id} doit être vérifiée avant comptabilisation.` }, { status: 409 });
         }
@@ -275,8 +317,7 @@ export async function POST(req: NextRequest) {
         if (accountOverrides[tx.id] && accountOverrides[tx.id] !== accountOverride) {
           return NextResponse.json({ error: `Le compte de la transaction ${tx.id} a changé depuis sa validation.` }, { status: 409 });
         }
-        const allowedCounterpartClasses = tx.type === "income" ? [3, 4, 7] : [2, 4, 6];
-        if (!accountOverride || !isValidAccountingAccountCode(accountOverride, allowedCounterpartClasses)) {
+        if (!isValidAccountingAccountCode(accountOverride, [2, 4, 6])) {
           return NextResponse.json({ error: `Compte comptable invalide pour la transaction ${tx.id}` }, { status: 400 });
         }
         const mois = Number(String(tx.date).slice(5, 7));
@@ -285,12 +326,11 @@ export async function POST(req: NextRequest) {
           const locked = await enforcePeriodLock(mois, annee, companyId, dossierId ?? null);
           if (locked) return locked;
         }
-        const signed = tx.type === "income" ? Number(tx.amount) : -Number(tx.amount);
         await bookBankTransaction(supabase, {
           id: tx.id,
           date: tx.date,
           description: tx.description,
-          amount: signed,
+          amount: -Number(tx.amount),
           category: tx.category,
           invoice_id: tx.invoice_id ?? null,
           counterpart_account: accountOverride ?? null,
@@ -308,8 +348,11 @@ export async function POST(req: NextRequest) {
           .eq("id", tx.id)
           .eq("workflow_status", "reviewed");
         if (postedError) throw postedError;
+        postedTransactions.push(tx);
       }
 
+      if (!postedTransactions.length) return NextResponse.json({ ok: true });
+      const postedTransactionIds = postedTransactions.map(tx => tx.id);
       await logAudit({
         userId: user.id,
         userEmail: user.email ?? null,
@@ -317,8 +360,8 @@ export async function POST(req: NextRequest) {
         dossierId: dossierId ?? null,
         action: "POST",
         entityType: "transaction",
-        entityLabel: `${txs?.length ?? 0} transaction(s)`,
-        newValues: { transactionIds, accountOverrides },
+        entityLabel: `${postedTransactions.length} transaction(s)`,
+        newValues: { transactionIds: postedTransactionIds, accountOverrides },
         ...getRequestMeta(req),
       });
       await logAccountingEvent({
@@ -328,8 +371,8 @@ export async function POST(req: NextRequest) {
         triggeredBy: user.id,
         triggeredByEmail: user.email ?? null,
         entityType: "transaction",
-        amount: (txs ?? []).reduce((sum, tx) => sum + Number(tx.amount ?? 0), 0),
-        eventData: { source: "accounting/book", transactionIds, accountOverrides },
+        amount: postedTransactions.reduce((sum, tx) => sum + Number(tx.amount ?? 0), 0),
+        eventData: { source: "accounting/book", transactionIds: postedTransactionIds, accountOverrides },
       });
       return NextResponse.json({ ok: true });
     }
@@ -484,7 +527,7 @@ export async function POST(req: NextRequest) {
       const { invoiceId, finalizeDraft } = body as { invoiceId: string; finalizeDraft?: boolean };
       let avoirQuery = supabase
         .from("invoices")
-        .select("id, invoice_number, invoice_type, currency, status, issue_date, total, subtotal, tax_amount, tax_rate, items, clients(name)")
+        .select("id, invoice_number, invoice_type, currency, status, issue_date, total, subtotal, tax_amount, tax_rate, items, updated_at, clients(name)")
         .eq("id", invoiceId);
       avoirQuery = dossierId ? avoirQuery.eq("dossier_id", dossierId) : avoirQuery.is("dossier_id", null);
       const { data: inv } = await avoirQuery.single();
@@ -495,6 +538,9 @@ export async function POST(req: NextRequest) {
       }
 
       const isDraftFinalization = inv.status === "draft" && finalizeDraft === true;
+      if (isDraftFinalization && !inv.updated_at) {
+        return NextResponse.json({ error: "La version du document est indisponible. Rechargez-le avant de réessayer." }, { status: 409 });
+      }
       if (inv.status === "draft" && !isDraftFinalization) {
         return NextResponse.json({ error: "credit_note_not_finalized", message: "Un brouillon d’avoir ne peut pas être comptabilisé." }, { status: 409 });
       }
@@ -521,6 +567,7 @@ export async function POST(req: NextRequest) {
         clients: (inv as any).clients,
       }, companyId, dossierId ?? null, accountingSettings as Partial<AccountingSettings> | null, {
         finalizeDraftCreditNote: isDraftFinalization,
+        invoiceRevision: isDraftFinalization ? inv.updated_at : undefined,
       });
 
       await logAudit({
@@ -554,6 +601,7 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "Type invalide" }, { status: 400 });
   } catch (err: any) {
     const evidenceErrors: Record<string, string> = {
+      invoice_revision_changed: "Le document a été modifié. Rechargez-le avant de réessayer.",
       purchase_duplicate_file: "Ce fichier a déjà été approuvé pour cet espace.",
       purchase_duplicate_reference_amount: "Un achat du même fournisseur a déjà ce numéro et ce montant.",
       purchase_duplicate_reference: "Ce numéro de facture existe déjà pour ce fournisseur.",

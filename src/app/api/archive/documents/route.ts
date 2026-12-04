@@ -1,8 +1,15 @@
 import { NextRequest, NextResponse } from "next/server";
+import { revalidatePath } from "next/cache";
 import { createAdminClient } from "@/lib/supabase/admin";
 import { authorizePermission } from "@/lib/api-permissions";
 import { resolveAccountOwnerId } from "@/lib/account-owner";
 import { driveClientForConnection, uploadDriveFile } from "@/lib/google-drive";
+import { bankAccountKey, bankStatementDetails, statementClosingDetails } from "@/lib/bank-statement-details";
+import { loadBankBalances } from "@/app/(app)/tresorerie/data.server";
+import { makeStatementSnapshot } from "@/lib/bank-statement-snapshot.server";
+import { formatDateInTimeZone } from "@/lib/dashboard-deadlines";
+import { getTreasuryAccess } from "@/lib/treasury-access.server";
+import { requirePlanFeature } from "@/lib/api-plan";
 
 const MAX_FILE_SIZE = 20 * 1024 * 1024;
 const ALLOWED_TYPES = new Set([
@@ -57,6 +64,51 @@ export async function POST(request: NextRequest) {
   if (permission.response || !permission.user) return permission.response;
   const ownerId = await resolveAccountOwnerId(permission.user.id);
   const admin = createAdminClient();
+
+  const accountReference = textValue(form, "statementAccountReference");
+  const selectedAccountKey = textValue(form, "statementAccountKey");
+  let treasuryStatement;
+  if ((accountReference || selectedAccountKey) && category === "Relevé bancaire" && !dossierId) {
+    const closing = {
+      closingBalance: textValue(form, "statementClosingBalance"),
+      closingDate: textValue(form, "statementClosingDate"),
+    };
+    const today = formatDateInTimeZone(new Date(), "Africa/Casablanca");
+    const access = await getTreasuryAccess();
+    if (access.kind !== "allowed" || !access.canWrite || access.ownerId !== ownerId) {
+      return NextResponse.json({ error: "Enregistrement du solde indisponible." }, { status: 403 });
+    }
+    const plan = await requirePlanFeature("bank_import");
+    if (plan.response) return plan.response;
+    const invalidClosing = () => NextResponse.json({ error: "Vérifiez les informations du solde de clôture." }, { status: 400 });
+    if (selectedAccountKey) {
+      if (!bankAccountKey.safeParse(selectedAccountKey).success) {
+        return NextResponse.json({ error: "Compte bancaire invalide." }, { status: 400 });
+      }
+      const { bankAccounts } = await loadBankBalances(access.db, access.companyId, ownerId, false, true);
+      const account = bankAccounts.find(row => row.accountKey === selectedAccountKey);
+      if (!account) return NextResponse.json({ error: "Compte bancaire indisponible." }, { status: 404 });
+      let balance;
+      if (closing.closingBalance || closing.closingDate) {
+        const parsed = statementClosingDetails.safeParse(closing);
+        if (!parsed.success || parsed.data.closingDate > today) return invalidClosing();
+        balance = parsed.data;
+      }
+      treasuryStatement = {
+        companyId: access.companyId, accountKey: account.accountKey, accountName: account.name,
+        bankName: account.bankName, currency: account.currency, ...balance,
+      };
+    } else {
+      const parsed = bankStatementDetails.safeParse({
+        accountReference,
+        bankName: textValue(form, "statementBankName"),
+        currency: textValue(form, "statementCurrency"),
+        ...closing,
+      });
+      if (!parsed.success || parsed.data.closingDate > today) return invalidClosing();
+      treasuryStatement = makeStatementSnapshot(access.companyId, parsed.data);
+    }
+  }
 
   let storagePath: string | null = null;
   let externalFileId: string | null = null;
@@ -128,10 +180,16 @@ export async function POST(request: NextRequest) {
         mime_type: file.type,
         expiration_date: expiry,
         notes,
+        ...(treasuryStatement ? { treasury_statement: treasuryStatement } : {}),
       })
       .select("id,name,document_category,file_name,mime_type,expiration_date,notes,created_at,archive_id,storage_provider")
       .single();
     if (error) throw error;
+    if (category === "Relevé bancaire" && !dossierId) revalidatePath("/tresorerie/flux-bancaires");
+    if (treasuryStatement) {
+      revalidatePath("/tresorerie");
+      revalidatePath("/tresorerie/prevision");
+    }
 
     return NextResponse.json({
       document: {

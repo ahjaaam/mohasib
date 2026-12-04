@@ -1,0 +1,99 @@
+.answer {
+  min-width: 0;
+  max-width: 100%;
+  color: #303644;
+  font-size: 14px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.answer > :first-child { margin-top: 0; }
+.answer > :last-child { margin-bottom: 0; }
+
+.answer p { margin: 0 0 1em; }
+
+.answer h1,
+.answer h2,
+.answer h3,
+.answer h4,
+.answer h5,
+.answer h6 {
+  margin: 1.6em 0 0.65em;
+  color: #1a202c;
+  font-weight: 600;
+  line-height: 1.45;
+  text-wrap: balance;
+}
+
+.answer h1,
+.answer h2 { font-size: 1.15em; }
+.answer h3 { font-size: 1.06em; }
+.answer h4,
+.answer h5,
+.answer h6 { font-size: 1em; }
+
+.answer strong { color: #1a202c; font-weight: 600; }
+
+.answer ul,
+.answer ol {
+  margin: 0.6em 0 1.2em;
+  padding-inline-start: 1.5em;
+}
+
+.answer ul { list-style-type: disc; }
+.answer ol { list-style-type: decimal; }
+.answer li { padding-inline-start: 0.2em; margin: 0.45em 0; }
+.answer li::marker { color: #737986; }
+.answer li > p { margin: 0.4em 0; }
+.answer li > :first-child { margin-top: 0; }
+.answer li > :last-child { margin-bottom: 0; }
+.answer li ul,
+.answer li ol { margin: 0.35em 0 0.6em; }
+.answer li ul { list-style-type: circle; }
+
+.answer a {
+  color: #8b5b23;
+  text-decoration: underline;
+  text-decoration-thickness: 1px;
+  text-underline-offset: 3px;
+}
+.answer a:hover { color: #573810; }
+.answer a:focus-visible,
+.tableScroll:focus-visible { outline: 2px solid var(--gold); outline-offset: 3px; }
+
+.answer blockquote {
+  margin: 1em 0;
+  border-inline-start: 3px solid #deded8;
+  padding-inline-start: 1em;
+  color: #626875;
+}
+.answer blockquote > :last-child { margin-bottom: 0; }
+
+.answer code {
+  border-radius: 4px;
+  background: #f1f1ee;
+  padding: 0.15em 0.35em;
+  font-size: 0.87em;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+}
+.answer pre {
+  max-width: 100%;
+  margin: 1em 0;
+  overflow-x: auto;
+  border: 1px solid #e8e8e3;
+  border-radius: 8px;
+  background: #f7f7f5;
+  padding: 1em;
+  line-height: 1.65;
+}
+.answer pre code { background: transparent; padding: 0; overflow-wrap: normal; }
+.answer hr { margin: 1.5em 0; border: 0; border-top: 1px solid #e8e8e3; }
+
+.tableScroll { max-width: 100%; margin: 1em 0 1.4em; overflow-x: auto; }
+.answer table { width: 100%; border-collapse: collapse; font-size: 0.93em; line-height: 1.6; }
+.answer th,
+.answer td { min-width: 100px; border-bottom: 1px solid #e8e8e3; padding: 0.7em 0.85em; text-align: start; vertical-align: top; }
+.answer th { color: #242936; font-weight: 600; background: #f7f7f5; }
+.answer td > :last-child { margin-bottom: 0; }
+.answer input[type="checkbox"] { margin-inline-end: 0.5em; accent-color: var(--gold); }
+

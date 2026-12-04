@@ -6,20 +6,22 @@ import { createClient } from "@/lib/supabase/client";
 import toast from "react-hot-toast";
 import { PASSWORD_REQUIREMENTS, validatePassword } from "@/lib/password-policy";
 import { translateError } from "@/lib/errors";
-import Switch from "@/components/Switch";
-import { Camera } from "lucide-react";
+import { Avatar } from "@astryxdesign/core/Avatar";
+import { Button } from "@astryxdesign/core/Button";
+import { Divider } from "@astryxdesign/core/Divider";
+import { Heading } from "@astryxdesign/core/Heading";
+import { Text } from "@astryxdesign/core/Text";
+import { TextInput } from "@astryxdesign/core/TextInput";
+import { VStack } from "@astryxdesign/core/VStack";
 
 interface Props {
+  onSaved?: () => void;
   userId: string;
   userEmail: string;
   profile: any;
-  prefs: any;
 }
 
-const LANGUAGES = [{ value: "fr", label: "Français" }, { value: "ar", label: "العربية" }];
-const DATE_FORMATS = ["DD/MM/YYYY", "MM/DD/YYYY"];
-
-export default function ProfilTab({ userId, userEmail, profile, prefs }: Props) {
+export default function ProfilTab({ userId, userEmail, profile, onSaved }: Props) {
   const router = useRouter();
   const supabase = createClient();
   const avatarRef = useRef<HTMLInputElement>(null);
@@ -37,27 +39,9 @@ export default function ProfilTab({ userId, userEmail, profile, prefs }: Props) 
     avatar_url: profile?.avatar_url ?? "",
   });
 
-  const [pwd, setPwd] = useState({ current: "", next: "", confirm: "" });
-
-  const [notifs, setNotifs] = useState({
-    notif_tva_email: prefs?.notif_tva_email ?? true,
-    notif_overdue_email: prefs?.notif_overdue_email ?? true,
-    notif_weekly_summary: prefs?.notif_weekly_summary ?? true,
-    notif_whatsapp: prefs?.notif_whatsapp ?? false,
-  });
-
-  const [locale, setLocale] = useState({
-    language: prefs?.language ?? "fr",
-    timezone: prefs?.timezone ?? "Africa/Casablanca",
-    date_format: prefs?.date_format ?? "DD/MM/YYYY",
-  });
+  const [pwd, setPwd] = useState({ next: "", confirm: "" });
 
   const set = (k: string, v: any) => setForm(f => ({ ...f, [k]: v }));
-
-  // Initials for avatar placeholder
-  const initials = form.prenom
-    ? (form.prenom[0] + (form.nom[0] ?? "")).toUpperCase()
-    : userEmail.slice(0, 2).toUpperCase();
 
   async function uploadAvatar(file: File) {
     if (file.size > 1024 * 1024) { toast.error("Image trop lourde (max 1MB)"); return; }
@@ -86,6 +70,7 @@ export default function ProfilTab({ userId, userEmail, profile, prefs }: Props) 
 
       set("avatar_url", publicUrl);
       router.refresh();
+      onSaved?.();
       toast.success("Avatar mis à jour");
     } catch (error) {
       console.error("Avatar upload failed:", error);
@@ -106,14 +91,8 @@ export default function ProfilTab({ userId, userEmail, profile, prefs }: Props) 
         .eq("id", userId);
       if (profileError) throw profileError;
 
-      const { error: preferencesError } = await supabase.from("user_preferences").upsert({
-        user_id: userId,
-        ...notifs,
-        ...locale,
-      }, { onConflict: "user_id" });
-      if (preferencesError) throw preferencesError;
-
       router.refresh();
+      onSaved?.();
       toast.success("Profil enregistré");
     } catch (error) {
       console.error("Profile save failed:", error);
@@ -131,144 +110,65 @@ export default function ProfilTab({ userId, userEmail, profile, prefs }: Props) 
     const { error } = await supabase.auth.updateUser({ password: pwd.next });
     setSavingPwd(false);
     if (error) toast.error(translateError(error));
-    else { toast.success("Mot de passe modifié"); setPwd({ current: "", next: "", confirm: "" }); }
+    else { toast.success("Mot de passe modifié"); setPwd({ next: "", confirm: "" }); }
   }
 
-  const Toggle = ({ value, onChange, label, sub }: { value: boolean; onChange: () => void; label: string; sub?: string }) => (
-    <div className="flex min-h-14 items-center justify-between gap-4 border-b border-[rgba(0,0,0,0.05)] py-2 last:border-0">
-      <div className="min-w-0">
-        <div className="text-[12.5px] text-[#1A1A2E]">{label}</div>
-        {sub && <div className="text-[11px] text-[#9CA3AF]">{sub}</div>}
-      </div>
-      <Switch checked={value} onCheckedChange={onChange} label={label} />
-    </div>
-  );
-
   return (
-    <div className="flex flex-col gap-4">
-      {/* Avatar */}
-      <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-5">
-        <h3 className="text-[13px] font-semibold text-[#1A1A2E] mb-3">Photo de profil</h3>
-        <div className="flex items-center gap-4">
-          <div className="relative flex-shrink-0">
-            {form.avatar_url ? (
-              <img src={form.avatar_url} alt="Avatar" className="w-16 h-16 rounded-full object-cover" />
-            ) : (
-              <div className="w-16 h-16 rounded-full bg-[#C8924A] flex items-center justify-center text-[22px] font-bold text-[#0D1526]">
-                {initials}
-              </div>
-            )}
-            <button
-              onClick={() => avatarRef.current?.click()}
-              disabled={uploading}
-              className="absolute -bottom-1 -right-1 w-6 h-6 rounded-full bg-white border border-[rgba(0,0,0,0.14)] flex items-center justify-center hover:bg-[#F0EDE5] transition-colors"
-            >
-              <Camera size={12} className="text-[#6B7280]" />
-            </button>
-          </div>
-          <div>
-            <p className="text-[12px] text-[#6B7280]">JPG, PNG — max 1MB</p>
-            <button onClick={() => avatarRef.current?.click()} disabled={uploading} className="btn btn-outline btn-sm mt-1.5">
-              {uploading ? "Téléchargement..." : "Changer la photo"}
-            </button>
-          </div>
-        </div>
-        <input ref={avatarRef} type="file" accept="image/jpeg,image/png" className="hidden"
-          onChange={e => e.target.files?.[0] && uploadAvatar(e.target.files[0])} />
-      </div>
+    <VStack gap={8}>
+      <VStack as="section" aria-labelledby="settings-profile-details" gap={4}>
+        <Heading level={3} id="settings-profile-details">Profil</Heading>
+        <Divider />
+        <VStack gap={4} className="sm:flex-row sm:items-start">
+          <VStack gap={2} className="shrink-0 items-start">
+            <Avatar size={64} src={form.avatar_url || undefined} name={fullName || userEmail} tooltip={false} />
+            <Button size="sm" variant="secondary" label={form.avatar_url ? "Changer la photo" : "Ajouter une photo"}
+              isLoading={uploading} onClick={() => avatarRef.current?.click()} />
+            <Text type="supporting">JPG ou PNG, 1 Mo maximum</Text>
+            <input ref={avatarRef} type="file" accept="image/jpeg,image/png" className="hidden"
+              onChange={event => {
+                const file = event.target.files?.[0];
+                if (file) void uploadAvatar(file);
+              }} />
+          </VStack>
 
-      {/* Personal Info */}
-      <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-5">
-        <h3 className="text-[13px] font-semibold text-[#1A1A2E] mb-4">Informations personnelles</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-medium text-[#6B7280]">Prénom *</label>
-            <input className="input" value={form.prenom} onChange={e => set("prenom", e.target.value)} />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-medium text-[#6B7280]">Nom *</label>
-            <input className="input" value={form.nom} onChange={e => set("nom", e.target.value)} />
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-medium text-[#6B7280]">Email</label>
-            <input className="input bg-[#FAFAF6] cursor-not-allowed" value={userEmail} readOnly />
-            <span className="text-[10.5px] text-[#9CA3AF]">Pour changer votre email, contactez le support.</span>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-medium text-[#6B7280]">Téléphone personnel</label>
-            <input className="input" value={form.phone} onChange={e => set("phone", e.target.value)} placeholder="+212 6XX XXX XXX" />
-          </div>
-          <div className="flex flex-col gap-1.5 md:col-span-2">
-            <label className="text-[11px] font-medium text-[#6B7280]">Poste / Rôle</label>
-            <input className="input" value={form.role} onChange={e => set("role", e.target.value)} placeholder="Gérant, Comptable..." />
-          </div>
-        </div>
-      </div>
+          <VStack gap={3} className="min-w-0 flex-1">
+            <VStack gap={3} className="sm:grid sm:grid-cols-2">
+              <TextInput label="Prénom" value={form.prenom} onChange={value => set("prenom", value)} autoComplete="given-name" />
+              <TextInput label="Nom" value={form.nom} onChange={value => set("nom", value)} autoComplete="family-name" />
+              <TextInput label="Téléphone personnel" type="tel" value={form.phone} onChange={value => set("phone", value)} autoComplete="tel" />
+              <TextInput label="Poste / Rôle" value={form.role} onChange={value => set("role", value)} autoComplete="organization-title" />
+            </VStack>
+            <VStack className="items-start sm:items-end">
+              <Button size="sm" variant="primary" label="Enregistrer le profil" isLoading={saving} onClick={saveProfil} />
+            </VStack>
+          </VStack>
+        </VStack>
+      </VStack>
 
-      {/* Password */}
-      <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-5">
-        <h3 className="text-[13px] font-semibold text-[#1A1A2E] mb-4">Changer le mot de passe</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="flex flex-col gap-1.5 md:col-span-2">
-            <label className="text-[11px] font-medium text-[#6B7280]">Nouveau mot de passe</label>
-            <input type="password" className="input" value={pwd.next} onChange={e => setPwd(p => ({ ...p, next: e.target.value }))} placeholder={PASSWORD_REQUIREMENTS} />
-          </div>
-          <div className="flex flex-col gap-1.5 md:col-span-2">
-            <label className="text-[11px] font-medium text-[#6B7280]">Confirmer le nouveau mot de passe</label>
-            <input type="password" className="input" value={pwd.confirm} onChange={e => setPwd(p => ({ ...p, confirm: e.target.value }))} />
-          </div>
-        </div>
-        <button onClick={changePassword} disabled={savingPwd || !pwd.next} className="btn btn-gold mt-3 disabled:opacity-60">
-          {savingPwd ? "..." : "Changer le mot de passe"}
-        </button>
-      </div>
-
-      {/* Notifications */}
-      <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-5">
-        <h3 className="text-[13px] font-semibold text-[#1A1A2E] mb-3">Préférences de notifications</h3>
-        <Toggle value={notifs.notif_tva_email} onChange={() => setNotifs(n => ({ ...n, notif_tva_email: !n.notif_tva_email }))}
-          label="Rappels de déclarations TVA par email" />
-        <Toggle value={notifs.notif_overdue_email} onChange={() => setNotifs(n => ({ ...n, notif_overdue_email: !n.notif_overdue_email }))}
-          label="Alertes factures en retard par email" />
-        <Toggle value={notifs.notif_weekly_summary} onChange={() => setNotifs(n => ({ ...n, notif_weekly_summary: !n.notif_weekly_summary }))}
-          label="Résumé financier hebdomadaire" />
-        <Toggle value={notifs.notif_whatsapp} onChange={() => setNotifs(n => ({ ...n, notif_whatsapp: !n.notif_whatsapp }))}
-          label="Notifications WhatsApp" sub="Nécessite un numéro WhatsApp configuré" />
-      </div>
-
-      {/* Language & Region */}
-      <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-5">
-        <h3 className="text-[13px] font-semibold text-[#1A1A2E] mb-4">Langue et région</h3>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-medium text-[#6B7280]">Langue de l&apos;interface</label>
-            <select className="input" value={locale.language} onChange={e => setLocale(l => ({ ...l, language: e.target.value }))}>
-              {LANGUAGES.map(l => <option key={l.value} value={l.value}>{l.label}</option>)}
-            </select>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-medium text-[#6B7280]">Fuseau horaire</label>
-            <select className="input" value={locale.timezone} onChange={e => setLocale(l => ({ ...l, timezone: e.target.value }))}>
-              <option value="Africa/Casablanca">Africa/Casablanca (UTC+1)</option>
-              <option value="Europe/Paris">Europe/Paris (UTC+2)</option>
-            </select>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-medium text-[#6B7280]">Format de date</label>
-            <select className="input" value={locale.date_format} onChange={e => setLocale(l => ({ ...l, date_format: e.target.value }))}>
-              {DATE_FORMATS.map(f => <option key={f} value={f}>{f}</option>)}
-            </select>
-          </div>
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-medium text-[#6B7280]">Devise</label>
-            <input className="input bg-[#FAFAF6] cursor-not-allowed" value="MAD — Dirham marocain" readOnly />
-          </div>
-        </div>
-      </div>
-
-      <button onClick={saveProfil} disabled={saving} className="btn btn-gold self-start justify-center py-2.5 disabled:opacity-60">
-        {saving ? "Enregistrement..." : "Enregistrer le profil"}
-      </button>
-    </div>
+      <VStack as="section" aria-labelledby="settings-profile-security" gap={4}>
+        <Heading level={3} id="settings-profile-security">Sécurité du compte</Heading>
+        <Divider />
+        <VStack gap={1}>
+          <Text type="label">Email</Text>
+          <Text as="p" type="body" color="secondary" className="break-words">{userEmail}</Text>
+          <Text as="p" type="supporting">Pour changer votre email, contactez le support.</Text>
+        </VStack>
+        <VStack gap={4} className="border-t border-astryx-border pt-4 sm:flex-row sm:items-start sm:justify-between">
+          <VStack gap={1} className="min-w-0">
+            <Text type="label">Mot de passe</Text>
+            <Text as="p" type="supporting">{PASSWORD_REQUIREMENTS}</Text>
+          </VStack>
+          <VStack gap={3} className="w-full sm:w-1/2 sm:max-w-xs sm:shrink-0">
+            <TextInput label="Nouveau mot de passe" type="password" value={pwd.next} autoComplete="new-password"
+              onChange={value => setPwd(current => ({ ...current, next: value }))} />
+            <TextInput label="Confirmer le nouveau mot de passe" type="password" value={pwd.confirm} autoComplete="new-password"
+              onChange={value => setPwd(current => ({ ...current, confirm: value }))} />
+            <VStack className="items-start sm:items-end">
+              <Button size="sm" label="Changer le mot de passe" isLoading={savingPwd} isDisabled={!pwd.next} onClick={changePassword} />
+            </VStack>
+          </VStack>
+        </VStack>
+      </VStack>
+    </VStack>
   );
 }

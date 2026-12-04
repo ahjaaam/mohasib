@@ -58,7 +58,7 @@ export default function WaitlistClient() {
         <input className="input w-full" placeholder="Prénom et nom" value={nom} onChange={(e) => setNom(e.target.value)} />
         <input className="input w-full" type="email" placeholder="Email" value={email} onChange={(e) => setEmail(e.target.value)} />
         <div className="flex">
-          <span className="inline-flex items-center rounded-l-lg border border-r-0 border-[rgba(0,0,0,0.12)] bg-[#FAFAF6] px-3 text-[13px] text-[#6B7280]">+212</span>
+          <span className="inline-flex items-center rounded-l-lg border border-r-0 border-[rgba(0,0,0,0.12)] bg-[#FFFFFF] px-3 text-[13px] text-[#6B7280]">+212</span>
           <input className="input w-full rounded-l-none" placeholder="Téléphone" value={telephone} onChange={(e) => setTelephone(e.target.value)} />
         </div>
       </div>

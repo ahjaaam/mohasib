@@ -142,6 +142,7 @@ async function insertEntries(
   dossierId?: string | null,
   options?: {
     finalizeDraftInvoice?: boolean;
+    invoiceRevision?: string;
     finalizeDraftCreditNote?: boolean;
     finalizeSupplierCreditNote?: boolean;
     finalizeReceiptPurchase?: boolean;
@@ -156,7 +157,9 @@ async function insertEntries(
 
   if (typeof supabase.rpc === "function") {
     const source = entries[0];
-    const rpcName = options?.finalizeDraftInvoice
+    const rpcName = options?.invoiceRevision
+      ? "finalize_invoice_revision"
+      : options?.finalizeDraftInvoice
       ? "finalize_invoice_accounting_entries"
       : options?.finalizeDraftCreditNote
         ? "finalize_credit_note_accounting_entries"
@@ -171,6 +174,7 @@ async function insertEntries(
       p_source_type: source.source_type,
       p_source_id: source.source_id,
       p_entries: rows,
+      ...(options?.invoiceRevision ? { p_revision: options.invoiceRevision } : {}),
       ...(options?.finalizeReceiptPurchase ? { p_ocr_data: options.confirmedOcr } : {}),
     });
     if (error) throw new Error(`Failed to insert journal entries: ${error.message}`);
@@ -192,7 +196,7 @@ export async function bookSalesInvoice(
   companyId?: string | null,
   dossierId?: string | null,
   accountingSettings?: Partial<AccountingSettings> | null,
-  options?: { finalizeDraftInvoice?: boolean },
+  options?: { finalizeDraftInvoice?: boolean; invoiceRevision?: string },
 ) {
   if (!options?.finalizeDraftInvoice && await isAlreadyBooked(supabase, invoice.id)) return;
 
@@ -585,7 +589,7 @@ export async function bookAvoirClient(
   companyId?: string | null,
   dossierId?: string | null,
   accountingSettings?: Partial<AccountingSettings> | null,
-  options?: { finalizeDraftCreditNote?: boolean },
+  options?: { finalizeDraftCreditNote?: boolean; invoiceRevision?: string },
 ) {
   if (!options?.finalizeDraftCreditNote && await isAlreadyBooked(supabase, avoir.id)) return;
 

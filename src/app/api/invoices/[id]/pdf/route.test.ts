@@ -5,12 +5,18 @@ const mocks = vi.hoisted(() => ({
   createAdminClient: vi.fn(),
   createClient: vi.fn(),
   generateInvoicePDF: vi.fn(),
+  loadInvoiceLogo: vi.fn(),
 }));
 
 vi.mock("server-only", () => ({}));
 vi.mock("@/lib/supabase/admin", () => ({ createAdminClient: mocks.createAdminClient }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
 vi.mock("@/lib/pdf/generateInvoicePDF", () => ({ generateInvoicePDF: mocks.generateInvoicePDF }));
+vi.mock("@/lib/pdf/loadInvoiceLogo", () => ({ loadInvoiceLogo: mocks.loadInvoiceLogo }));
+vi.mock("@/lib/pdf/document-label", () => ({
+  getInvoiceDocumentFilename: (_type: string, number: string, client: string) => `Facture-${number}-${client}.pdf`,
+  getInvoiceDocumentLabel: () => "Facture",
+}));
 vi.mock("@/lib/api-plan", () => ({ requirePlanFeature: vi.fn() }));
 vi.mock("sharp", () => ({ default: vi.fn() }));
 
@@ -51,6 +57,12 @@ describe("invoice PDF content disposition", () => {
     };
     mocks.createAdminClient.mockReturnValue({ from: vi.fn(() => companyQuery) });
     mocks.generateInvoicePDF.mockReturnValue(new Uint8Array([37, 80, 68, 70]));
+    mocks.loadInvoiceLogo.mockResolvedValue({
+      logoBase64: null,
+      logoMimeType: null,
+      logoWidthPx: null,
+      logoHeightPx: null,
+    });
   });
 
   it("renders inline when the archive requests a preview", async () => {

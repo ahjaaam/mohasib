@@ -95,8 +95,6 @@ export async function checkTrialLimit(companyId: string, feature: TrialFeature):
     trial_clients_used: number | null;
     trial_transactions_used: number | null;
     trial_accounting_entries_used: number | null;
-    trial_rapprochement_sessions_used: number | null;
-    trial_rapprochement_matches_used: number | null;
   };
   const { data } = await supabase
     .from("companies")
@@ -112,8 +110,6 @@ export async function checkTrialLimit(companyId: string, feature: TrialFeature):
       "trial_clients_used",
       "trial_transactions_used",
       "trial_accounting_entries_used",
-      "trial_rapprochement_sessions_used",
-      "trial_rapprochement_matches_used",
     ].join(","))
     .eq("id", companyId)
     .single();

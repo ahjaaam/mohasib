@@ -23,9 +23,6 @@ function hexToRgb(hex: string): [number, number, number] {
   return [r, g, b];
 }
 
-function fmtAmt(n: number): string {
-  return n.toLocaleString("fr-MA", { minimumFractionDigits: 2, maximumFractionDigits: 2 }) + " MAD";
-}
 
 function fmtDate(d: string): string {
   return new Date(d).toLocaleDateString("fr-MA", {
@@ -35,10 +32,10 @@ function fmtDate(d: string): string {
   });
 }
 
-    currency?: string | null;
 export interface GeneratePDFInput {
   invoice: {
     invoice_number: string;
+    currency?: string | null;
     invoice_type?: string | null;
     avoir_reason?: string | null;
     devis_objet?: string | null;
@@ -104,14 +101,14 @@ export interface GeneratePDFInput {
   } | null;
   generatedAt: string;
 }
+
+export function generateInvoicePDF(data: GeneratePDFInput): ArrayBuffer {
+  const { invoice, client, company } = data;
   const currency = invoice.currency?.toUpperCase() || "MAD";
   const digits = new Intl.NumberFormat("fr-MA", { style: "currency", currency }).resolvedOptions().maximumFractionDigits;
   const fmtAmt = (n: number) => {
     return n.toLocaleString("fr-MA", { minimumFractionDigits: digits, maximumFractionDigits: digits }) + " " + currency;
   };
-
-export function generateInvoicePDF(data: GeneratePDFInput): ArrayBuffer {
-  const { invoice, client, company } = data;
 
   console.log("[PDF] Company data:", JSON.stringify({
     raison_sociale: company?.raison_sociale,

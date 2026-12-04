@@ -1,18 +1,5 @@
 import type { LucideIcon } from "lucide-react";
-import {
-  Archive,
-  BarChart3,
-  BookOpenText,
-  Bot,
-  Boxes,
-  Calculator,
-  CalendarClock,
-  FileText,
-  Inbox,
-  Landmark,
-  ReceiptText,
-  Users,
-} from "lucide-react";
+import { Archive, BarChart3, BookOpenText, Bot, CalendarClock, FileText, Inbox, Landmark, ReceiptText, Users } from "lucide-react";
 import styles from "./CapabilitiesSection.module.css";
 
 type Capability = {
@@ -49,7 +36,7 @@ const capabilities: Capability[] = [
   },
   {
     title: "Transactions",
-    description: "Mouvements importés et organisés",
+    description: "Relevés importés, mouvements vérifiés et paiements rapprochés",
     icon: Landmark,
   },
   {
@@ -61,16 +48,6 @@ const capabilities: Capability[] = [
     title: "Écritures comptables",
     description: "Écritures préparées et traçables",
     icon: BookOpenText,
-  },
-  {
-    title: "Déclarations TVA",
-    description: "Calculs et contrôles avant déclaration",
-    icon: Calculator,
-  },
-  {
-    title: "Paie",
-    description: "Bulletins et déclarations sociales",
-    icon: Boxes,
   },
   {
     title: "Mohasib Agent",

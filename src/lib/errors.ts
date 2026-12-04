@@ -32,14 +32,10 @@ const MESSAGE_MAP: [string, string][] = [
   ["trial_limit_reached:ocr_scans", "Vous avez atteint la limite de votre essai gratuit (10 documents scannés). Passez à un plan payant pour continuer."],
   ["trial_limit_reached:documents", "L'essai gratuit permet d'archiver 10 documents. Passez à un plan payant pour continuer."],
   ["trial_limit_reached:bank_statements", "L'essai gratuit permet d'importer 1 relevé bancaire. Passez à un plan payant pour importer tous vos relevés."],
-  ["trial_limit_reached:employees", "L'essai gratuit permet de gérer 1 employé. Passez à un plan payant pour votre équipe complète."],
   ["trial_limit_reached:dossiers", "L'essai gratuit permet de créer 1 dossier client. Passez à un plan Comptable Pro pour en gérer davantage."],
-  ["trial_limit_reached:tva_declarations", "L'essai gratuit permet de valider 1 déclaration TVA. Passez à un plan payant pour continuer."],
   ["trial_limit_reached:clients", "L'essai gratuit permet de créer 5 clients. Passez à un plan payant pour gérer toute votre base clients."],
   ["trial_limit_reached:transactions", "L'essai gratuit permet de créer 20 transactions. Passez à un plan payant pour continuer votre saisie."],
   ["trial_limit_reached:accounting_entries", "L'essai gratuit permet de créer 20 écritures comptables. Passez à un plan payant pour continuer la saisie."],
-  ["trial_limit_reached:rapprochement_sessions", "L'essai gratuit permet de lancer 1 rapprochement bancaire. Passez à un plan payant pour rapprocher vos comptes."],
-  ["trial_limit_reached:rapprochement_matches", "L'essai gratuit permet de rapprocher 20 lignes bancaires. Passez à un plan payant pour finaliser votre rapprochement."],
   ["idx_invoices_number", "Ce numéro de facture existe déjà pour ce dossier. Utilisez un numéro différent."],
   ["zero_rate_vat_treatment_required", "Choisissez le traitement TVA applicable aux lignes à 0 % avant de finaliser la facture."],
   ["vat_treatment_period_locked", "Le traitement TVA ne peut pas être modifié car la période concernée est verrouillée."],
@@ -68,6 +64,9 @@ export function translateError(error: unknown): string {
   const message: string =
     (error as any)?.message ?? (error as any)?.error ?? String(error) ?? "";
 
+  if (code === "23503" && message.includes("stock_items_catalog_item_id_fkey")) {
+    return "Cet article est suivi en stock. Désactivez-le pour conserver son historique.";
+  }
   if (ERROR_MAP[code]) return ERROR_MAP[code];
 
   const lower = message.toLowerCase();

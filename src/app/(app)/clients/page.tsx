@@ -1,14 +1,20 @@
 "use client";
 
+import { useWorkspaceState } from "@/hooks/useWorkspaceState";
+import OpenWorkspaceTab from "@/components/OpenWorkspaceTab";
+import { usePathname, useRouter, useSearchParams } from "next/navigation";
+
 import { useEffect, useMemo, useState, useCallback, useRef } from "react";
-import { useSearchParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import Link from "next/link";
 import { Users, Plus, FileText, Upload, Download, X, Loader2, CheckCircle, AlertCircle, Info, ArrowDown, ArrowUp, Search, LayoutGrid, Rows3 } from "lucide-react";
 import type { Client } from "@/types";
 import ClientModal from "./ClientModal";
 import { useAccountOwnerId } from "@/hooks/useAccountOwner";
+import { usePermissions } from "@/hooks/usePermissions";
 import { compareValues, nextSort, type SortDirection } from "@/components/SortableTh";
+import { NAVIGATION_ICONS } from "@/lib/navigation-icons";
+import { WORKSPACE_LABELS } from "@/lib/workspace-labels";
 
 type InvoiceRow = {
   id: string;
@@ -132,20 +138,21 @@ function parseExcel(file: File): Promise<ImportRow[]> {
 
 export default function ClientsPage({ dossierId: propDossierId }: { dossierId?: string } = {}) {
   const ownerId = useAccountOwnerId();
+  const { can } = usePermissions();
   const [clients, setClients] = useState<ClientWithStats[]>([]);
   const [loading, setLoading] = useState(true);
   const [userId, setUserId] = useState<string>("");
-  const [sortKey, setSortKey] = useState<ClientSortKey>("name");
-  const [sortDirection, setSortDirection] = useState<SortDirection>("asc");
-  const [viewMode, setViewMode] = useState<ClientViewMode>("rows");
+  const [sortKey, setSortKey] = useWorkspaceState<ClientSortKey>("clients.sortKey", "name");
+  const [sortDirection, setSortDirection] = useWorkspaceState<SortDirection>("clients.sortDirection", "asc");
+  const [viewMode, setViewMode] = useWorkspaceState<ClientViewMode>("clients.viewMode", "rows");
 
   function selectViewMode(mode: ClientViewMode) {
     setViewMode(mode);
   }
 
   // Modal state
-  const [modalOpen, setModalOpen] = useState(false);
-  const [editClient, setEditClient] = useState<Client | null>(null);
+  const [modalOpen, setModalOpen] = useWorkspaceState("clients.modalOpen", false);
+  const [editClient, setEditClient] = useWorkspaceState<Client | null>("clients.editClient", null);
 
   // Import state
   const importInputRef = useRef<HTMLInputElement>(null);
@@ -156,9 +163,19 @@ export default function ClientsPage({ dossierId: propDossierId }: { dossierId?: 
   const [importResult, setImportResult] = useState<ImportResult | null>(null);
 
   const searchParams = useSearchParams();
+  const pathname = usePathname();
+  const router = useRouter();
+  const newClientOpen = searchParams.get("newClient") === "1" && can("invoice", "create");
   const dossierId = propDossierId ?? searchParams.get("dossier_id");
+  const clientBase = dossierId ? `/comptable-pro/dossiers/${dossierId}/clients` : pathname;
+  const detailHref = (id: string) => `${clientBase}/${encodeURIComponent(id)}`;
+  const requestedClient = searchParams.get("client_id");
+  useEffect(() => {
+    if (!requestedClient) return;
+    router.replace(`${clientBase}/${encodeURIComponent(requestedClient)}`);
+  }, [requestedClient, clientBase, router]);
   const requestedSearch = searchParams.get("search") ?? "";
-  const [searchState, setSearchState] = useState({ source: requestedSearch, value: requestedSearch });
+  const [searchState, setSearchState] = useWorkspaceState("clients.searchState", { source: requestedSearch, value: requestedSearch });
   const search = searchState.source === requestedSearch ? searchState.value : requestedSearch;
   const setSearch = (value: string) => setSearchState({ source: requestedSearch, value });
   const supabase = useMemo(() => createClient(), []);
@@ -248,24 +265,17 @@ export default function ClientsPage({ dossierId: propDossierId }: { dossierId?: 
     load();
   }, [load]);
 
-  // Topbar "+ Nouveau client" button dispatches this event
-  useEffect(() => {
-    const handler = () => {
-      setEditClient(null);
-      setModalOpen(true);
-    };
-    document.addEventListener("open-add-client", handler);
-    return () => document.removeEventListener("open-add-client", handler);
-  }, []);
-
   function openAdd() {
     setEditClient(null);
     setModalOpen(true);
   }
 
-  function openEdit(c: Client) {
-    setEditClient(c);
-    setModalOpen(true);
+  function closeClientModal() {
+    setModalOpen(false);
+    const url = new URL(window.location.href);
+    if (url.pathname !== pathname || !url.searchParams.has("newClient")) return;
+    url.searchParams.delete("newClient");
+    window.history.replaceState(null, "", url);
   }
 
   function handleSort(nextKey: ClientSortKey) {
@@ -306,16 +316,15 @@ export default function ClientsPage({ dossierId: propDossierId }: { dossierId?: 
   const header = (
     <div className="mb-5 flex flex-col items-stretch justify-between gap-4 xl:flex-row xl:items-center">
       <div className="flex items-center gap-2.5">
-        <div className="w-9 h-9 rounded-xl flex items-center justify-center flex-shrink-0"
-          style={{ background: "rgba(200,146,74,0.12)" }}>
-          <Users size={18} className="text-[#C8924A]" />
+        <div className="page-title-icon w-9 h-9 flex items-center justify-center flex-shrink-0">
+          <NAVIGATION_ICONS.clients size={18} />
         </div>
         <div>
-          <h1 className="text-[18px] font-bold text-[#1A1A2E] leading-none">Clients</h1>
+          <h1 className="text-[18px] font-medium text-[#1A1A2E] leading-none">{WORKSPACE_LABELS.CLIENTS}</h1>
           <p className="text-[11px] text-[#9CA3AF] mt-0.5">Gérez vos clients et suivez leur activité</p>
         </div>
       </div>
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center xl:shrink-0">
+      <div className="flex flex-wrap items-center gap-2 xl:shrink-0">
         <input
           ref={importInputRef}
           type="file"
@@ -323,13 +332,13 @@ export default function ClientsPage({ dossierId: propDossierId }: { dossierId?: 
           className="hidden"
           onChange={(e) => { const f = e.target.files?.[0]; if (f) handleImportFile(f); }}
         />
-        <div className="relative flex flex-col sm:flex-row">
-          <div className="group absolute right-3 top-1/2 -translate-y-1/2 sm:right-full sm:mr-2">
+        <div className="inline-flex items-center gap-1">
+          <div className="group relative shrink-0">
             <button className="w-5 h-5 flex items-center justify-center rounded-full text-[#9CA3AF] hover:text-[#6B7280] transition-colors">
               <Info size={14} />
             </button>
             <div className="absolute left-0 top-7 z-50 w-72 bg-[#1A1A2E] text-white text-[11.5px] rounded-xl px-3.5 py-3 shadow-xl leading-relaxed pointer-events-none opacity-0 group-hover:opacity-100 transition-opacity duration-150">
-              <p className="font-semibold mb-1.5 text-[#C8924A]">Colonnes acceptées (dans l&apos;ordre)</p>
+              <p className="font-semibold mb-1.5 text-gold">Colonnes acceptées (dans l&apos;ordre)</p>
               <p className="font-mono text-[11px] text-[#E5E7EB]">Nom *, Email, Téléphone, Adresse, Ville, Code postal, ICE, RC, Notes</p>
               <p className="mt-2 text-[#9CA3AF]">Seule la colonne <span className="text-white font-semibold">Nom</span> est obligatoire. Les cellules vides sont ignorées.</p>
               <div className="absolute -top-1.5 left-2 w-3 h-3 bg-[#1A1A2E] rotate-45 rounded-sm" />
@@ -338,13 +347,13 @@ export default function ClientsPage({ dossierId: propDossierId }: { dossierId?: 
           <button
             data-auth-required="import clients"
             onClick={() => importInputRef.current?.click()}
-            className="inline-flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-3.5 text-[12px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8924A] sm:h-9 sm:w-auto border-[#D7DADF] bg-white text-[#374151] hover:border-[#B8BEC8] hover:bg-[#F8F9FB] px-10 sm:px-3.5"
+            className="workspace-action-outlined inline-flex items-center justify-center whitespace-nowrap rounded-lg transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-gold"
           >
-            <Upload size={15} strokeWidth={1.75} aria-hidden="true" /> Importer Excel
+            <Upload size={13} strokeWidth={1.75} aria-hidden="true" /> Importer Excel
           </button>
         </div>
-        <button data-permission="invoice:create" onClick={openAdd} className="inline-flex h-11 w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border px-3.5 text-[12px] font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#C8924A] sm:h-9 sm:w-auto border-[#111621] bg-[#111621] text-white hover:border-[#25334B] hover:bg-[#25334B]">
-          <Plus size={15} strokeWidth={1.75} aria-hidden="true" /> Nouveau client
+        <button type="button" data-permission="invoice:create" aria-haspopup="dialog" onClick={openAdd} className="workspace-action-filled inline-flex items-center justify-center whitespace-nowrap rounded-lg focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-workspace-accent">
+          <Plus size={13} strokeWidth={1.75} aria-hidden="true" /> Nouveau client
         </button>
       </div>
     </div>
@@ -365,8 +374,8 @@ export default function ClientsPage({ dossierId: propDossierId }: { dossierId?: 
           userId={userId}
           dossierId={dossierId}
           client={null}
-          open={modalOpen}
-          onClose={() => setModalOpen(false)}
+          open={newClientOpen || modalOpen}
+          onClose={closeClientModal}
           onSaved={load}
         />
         {header}
@@ -387,9 +396,9 @@ export default function ClientsPage({ dossierId: propDossierId }: { dossierId?: 
       <ClientModal
         userId={userId}
         dossierId={dossierId}
-        client={editClient}
-        open={modalOpen}
-        onClose={() => setModalOpen(false)}
+        client={newClientOpen ? null : editClient}
+        open={newClientOpen || modalOpen}
+        onClose={closeClientModal}
         onSaved={load}
         onDeleted={load}
       />
@@ -408,7 +417,7 @@ export default function ClientsPage({ dossierId: propDossierId }: { dossierId?: 
             {/* Download sample */}
             <button
               onClick={downloadSample}
-              className="flex items-center gap-2 w-full px-3 py-2.5 rounded-lg border border-dashed border-[rgba(200,146,74,0.4)] text-[12.5px] text-[#C8924A] hover:bg-[rgba(200,146,74,0.04)] transition-colors mb-4"
+              className="flex items-center gap-2 w-full px-3 py-2.5 rounded-lg border border-dashed border-gold/[0.4] text-[12.5px] text-gold hover:bg-gold/[0.04] transition-colors mb-4"
             >
               <Download size={13} />
               Télécharger le modèle Excel (.xlsx)
@@ -478,65 +487,62 @@ export default function ClientsPage({ dossierId: propDossierId }: { dossierId?: 
 
       {header}
 
-      <div className="relative mb-3 max-w-[380px]">
-        <Search size={14} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8A909B]" />
-        <input
-          className="input w-full pl-9"
-          value={search}
-          onChange={(event) => setSearch(event.target.value)}
-          placeholder="Rechercher par nom, ICE, ville, email…"
-        />
-      </div>
-
-      <div className="mb-3 flex flex-wrap items-center gap-2">
-        <span className="text-[11px] font-semibold uppercase tracking-[0.5px] text-[#6B7280]">Trier par</span>
-        {([
-          ["name", "Nom"],
-          ["city", "Ville"],
-          ["ca", "CA"],
-          ["count", "Factures"],
-          ["delay", "Délai"],
-          ["overdue", "Retards"],
-        ] as [ClientSortKey, string][]).map(([key, label]) => {
-          const active = sortKey === key;
-          const Icon = sortDirection === "asc" ? ArrowUp : ArrowDown;
-          return (
-            <button
-              key={key}
-              type="button"
-              onClick={() => handleSort(key)}
-              className={`inline-flex items-center gap-1 rounded-lg border px-2.5 py-1.5 text-[11.5px] font-semibold transition ${
-                active
-                  ? "border-[#C8924A]/40 bg-[#FFF7ED] text-[#C8924A]"
-                  : "border-[rgba(0,0,0,0.16)] bg-[#FAFAF6] text-[#6B7280] shadow-[0_1px_2px_rgba(13,21,38,0.05)] hover:border-[#C8924A]/30 hover:bg-[#F0EDE5] hover:text-[#C8924A]"
-              }`}
-            >
-              {label}
-              {active && <Icon size={11} />}
+      <div className="mb-4 flex flex-col gap-2.5 border-y border-black/[0.07] py-2.5 xl:flex-row xl:items-center">
+        <div className="relative min-w-0 flex-1 xl:max-w-[320px]">
+          <Search size={14} aria-hidden="true" className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-[#8B929D]" />
+          <input
+            type="search"
+            name="client-search"
+            autoComplete="off"
+            aria-label="Rechercher un client"
+            value={search}
+            onChange={(event) => setSearch(event.target.value)}
+            onKeyDown={(event) => { if (event.key === "Escape") setSearch(""); }}
+            placeholder="Nom, ICE, ville ou email…"
+            className="h-9 w-full rounded-lg border border-transparent bg-[#F3F4F5] pl-9 pr-9 text-[11.5px] text-[#1A1A2E] placeholder:text-[#8B929D] hover:bg-[#ECEEF0] focus-visible:border-gold focus-visible:bg-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/20"
+          />
+          {search && (
+            <button type="button" onClick={() => setSearch("")} aria-label="Effacer la recherche" className="absolute right-1.5 top-1/2 flex h-7 w-7 -translate-y-1/2 items-center justify-center rounded-md text-[#8B929D] hover:bg-black/[0.05] hover:text-[#374151] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/30">
+              <X size={13} aria-hidden="true" />
             </button>
-          );
-        })}
-        <div className="ui-control ml-auto flex h-8 items-center border border-[rgba(0,0,0,0.16)] bg-[#F1F2F3] p-0.5" aria-label="Mode d’affichage">
-          <button
-            type="button"
-            onClick={() => selectViewMode("cards")}
-            aria-label="Afficher en cartes"
-            aria-pressed={viewMode === "cards"}
-            title="Vue cartes"
-            className={`flex h-7 w-8 items-center justify-center transition-colors ${viewMode === "cards" ? "bg-white text-[#C8924A] shadow-sm" : "text-[#777E8B] hover:text-[#1A1A2E]"}`}
-          >
-            <LayoutGrid size={14} />
-          </button>
-          <button
-            type="button"
-            onClick={() => selectViewMode("rows")}
-            aria-label="Afficher horizontalement"
-            aria-pressed={viewMode === "rows"}
-            title="Vue horizontale"
-            className={`flex h-7 w-8 items-center justify-center transition-colors ${viewMode === "rows" ? "bg-white text-[#C8924A] shadow-sm" : "text-[#777E8B] hover:text-[#1A1A2E]"}`}
-          >
-            <Rows3 size={14} />
-          </button>
+          )}
+        </div>
+
+        <div role="group" aria-label="Trier les clients" className="flex min-w-0 flex-1 items-center gap-1 overflow-x-auto">
+          {([
+            ["name", "Nom"],
+            ["city", "Ville"],
+            ["ca", "CA"],
+            ["count", "Factures"],
+            ["delay", "Délai"],
+            ["overdue", "Retards"],
+          ] as [ClientSortKey, string][]).map(([key, label]) => {
+            const active = sortKey === key;
+            const Icon = sortDirection === "asc" ? ArrowUp : ArrowDown;
+            return (
+              <button
+                key={key}
+                type="button"
+                onClick={() => handleSort(key)}
+                aria-pressed={active}
+                className={`flex h-8 flex-shrink-0 items-center gap-1 whitespace-nowrap rounded-full px-3 text-[11px] font-medium transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/30 ${active ? "bg-[#20252D] text-white" : "text-[#626975] hover:bg-[#F1F2F4] hover:text-[#20252D]"}`}
+              >
+                {label}
+                {active && <Icon size={10} className="text-white/65" aria-hidden="true" />}
+              </button>
+            );
+          })}
+        </div>
+
+        <div className="flex items-center xl:ml-auto">
+          <div className="flex h-9 items-center rounded-lg border border-black/[0.09] bg-[#F1F2F3] p-0.5 shadow-[0_1px_1px_rgba(13,21,38,0.03)]" aria-label="Mode d’affichage">
+            <button type="button" onClick={() => selectViewMode("cards")} aria-label="Afficher en cartes" aria-pressed={viewMode === "cards"} title="Vue cartes" className={`flex h-8 w-9 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/30 ${viewMode === "cards" ? "bg-white text-gold shadow-sm" : "text-[#777E8B] hover:text-[#1A1A2E]"}`}>
+              <LayoutGrid size={14} />
+            </button>
+            <button type="button" onClick={() => selectViewMode("rows")} aria-label="Afficher horizontalement" aria-pressed={viewMode === "rows"} title="Vue horizontale" className={`flex h-8 w-9 items-center justify-center rounded-md transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold/30 ${viewMode === "rows" ? "bg-white text-gold shadow-sm" : "text-[#777E8B] hover:text-[#1A1A2E]"}`}>
+              <Rows3 size={14} />
+            </button>
+          </div>
         </div>
       </div>
 
@@ -549,17 +555,18 @@ export default function ClientsPage({ dossierId: propDossierId }: { dossierId?: 
           {sortedClients.map((c) => (
           <div
             key={c.id}
-            onClick={() => openEdit(c)}
-            className={`client-card group relative flex cursor-pointer flex-col overflow-hidden !p-0 transition-all hover:border-[#C8924A]/40 ${viewMode === "rows" ? "md:flex-row md:items-stretch" : ""}`}
+            className={`client-card group relative flex cursor-pointer flex-col overflow-hidden !p-0 transition-all hover:border-gold/40 ${viewMode === "rows" ? "md:flex-row md:items-stretch" : ""}`}
           >
+            <Link href={detailHref(c.id)} aria-label={`Voir la fiche de ${c.name}`} className="absolute inset-0 z-[1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-gold" />
             {/* Identity and contact */}
             <div className={`flex min-w-0 gap-3 p-4 ${viewMode === "rows" ? "md:w-[300px] md:flex-shrink-0" : ""}`}>
-              <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center bg-[#0D1526] text-[13px] font-bold text-[#C8924A]">
+              <div className="flex h-9 w-9 flex-shrink-0 items-center justify-center bg-[#0D1526] text-[13px] font-bold text-gold">
                 {initials(c.name)}
               </div>
               <div className="min-w-0 flex-1">
                 <div className="flex min-w-0 flex-wrap items-center gap-1.5">
                   <div className="truncate text-[13px] font-semibold text-[#1A1A2E]">{c.name}</div>
+                  <OpenWorkspaceTab href={detailHref(c.id)} title={`Client · ${c.name}`} />
                   {c._overdueCount > 0 && (
                     <span className="badge-pill flex-shrink-0 bg-[#FEE2E2] px-1.5 py-0.5 text-[10px] font-semibold text-[#DC2626]">
                       {c._overdueCount} en retard
@@ -611,9 +618,9 @@ export default function ClientsPage({ dossierId: propDossierId }: { dossierId?: 
                     .map((invoice) => (
                       <Link
                         key={invoice.id}
-                        href={`/factures/${invoice.id}`}
+                        href={`${dossierId ? `/comptable-pro/dossiers/${dossierId}` : ""}/factures/${invoice.id}`}
                         onClick={(event) => event.stopPropagation()}
-                        className="flex items-center justify-between text-[11px] text-[#6B7280] hover:text-[#C8924A]"
+                        className="relative z-[2] flex items-center justify-between text-[11px] text-[#6B7280] hover:text-gold"
                       >
                         <span className="font-medium">{invoice.invoice_number}</span>
                         <span>{Number(invoice.total).toLocaleString("fr-MA", { maximumFractionDigits: 2 })} MAD</span>
@@ -629,15 +636,15 @@ export default function ClientsPage({ dossierId: propDossierId }: { dossierId?: 
             {/* Actions */}
             <div className={`flex items-center justify-between gap-3 border-t border-[rgba(0,0,0,0.06)] px-4 py-3 ${viewMode === "rows" ? "md:w-[170px] md:flex-shrink-0 md:flex-col md:items-start md:justify-center md:border-l md:border-t-0" : ""}`}>
               <Link
-                href={`/factures?q=${encodeURIComponent(c.name)}`}
+                href={detailHref(c.id)}
                 onClick={(e) => e.stopPropagation()}
-                className="flex items-center gap-1.5 text-[11.5px] text-[#C8924A] font-medium hover:underline"
+                className="relative z-[2] flex items-center gap-1.5 text-[11.5px] text-gold font-medium hover:underline"
               >
                 <FileText size={12} />
                 Voir les factures {c._count > 0 ? `(${c._count})` : ""}
               </Link>
-              <span className="text-[10.5px] font-medium text-[#C8924A] opacity-70 transition-opacity group-hover:opacity-100">
-                Modifier →
+              <span className="text-[10.5px] font-medium text-gold opacity-70 transition-opacity group-hover:opacity-100">
+                Voir la fiche →
               </span>
             </div>
           </div>

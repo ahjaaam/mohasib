@@ -13,10 +13,16 @@ export async function POST(request: Request) {
   } | null;
   const slug = typeof payload?.slug === "string" ? payload.slug : payload?.slug?.current;
 
+  revalidatePath("/nouveautes");
+  revalidatePath("/nouveautes/[slug]", "page");
   revalidatePath("/ressources/blog");
   revalidatePath("/ressources/blog/[slug]", "page");
   revalidatePath("/ressources/documents");
   revalidatePath("/ressources/guides");
+
+  if (payload?._type === "productUpdate" && slug) {
+    revalidatePath(`/nouveautes/${slug}`);
+  }
 
   if (payload?._type === "post" && slug) {
     revalidatePath(`/ressources/blog/${slug}`);

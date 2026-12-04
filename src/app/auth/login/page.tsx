@@ -1,13 +1,15 @@
 "use client";
 
 import { useState } from "react";
+import styles from "./login.module.css";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import Image from "next/image";
-import { Eye, EyeOff, Lock } from "lucide-react";
+import SidebarLogo from "@/components/SidebarLogo";
+import { Eye, EyeOff, Lock, X } from "lucide-react";
 import { translateError } from "@/lib/errors";
 import { marketingUrl } from "@/lib/public-urls";
 import { Turnstile } from "@marsidev/react-turnstile";
+import SocialAuthButtons from "@/components/SocialAuthButtons";
 
 const SITE_KEY = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY ?? "";
 export default function LoginPage() {
@@ -57,19 +59,26 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center p-6 sm:p-8" style={{ backgroundColor: "#FAFAF6" }}>
-      <div className="w-full max-w-sm sm:rounded-2xl sm:border sm:border-black/10 sm:bg-white sm:p-10 sm:shadow-[0_1px_3px_rgba(0,0,0,0.06)]">
-          <a href={marketingUrl("/")} className="mb-8 inline-block">
-            <Image src="/logo2.png" alt="Mohasib" width={140} height={42} style={{ objectFit: "contain", height: "auto" }} />
+    <main className={styles.page}>
+      <section className={styles.loginPanel} aria-labelledby="login-heading">
+        <header className={styles.header}>
+          <SidebarLogo
+            href={marketingUrl("/")}
+            color="#C8924A"
+            ariaLabel="Mohasib — Accueil"
+            className="w-fit focus-visible:!outline-[#C8924A]"
+          />
+          <a
+            href={marketingUrl("/")}
+            className={styles.closeLink}
+            aria-label="Fermer et revenir à l’accueil"
+          >
+            <X size={22} aria-hidden="true" />
           </a>
-
-          <h1 className="text-2xl font-bold text-navy mb-1">Connexion</h1>
-          <p className="text-sm text-gray-500 mb-7">
-            Pas encore inscrit ?{" "}
-            <Link href="/inscription" className="text-gold hover:underline font-medium">
-              Créer un compte
-            </Link>
-          </p>
+        </header>
+        <div className={styles.formArea}>
+          <h1 id="login-heading" className="text-xl font-medium text-navy mb-1">Bienvenue !</h1>
+          <p className="text-sm text-gray-500 mb-7">Connectez-vous pour continuer.</p>
 
           <form onSubmit={handleLogin} className="space-y-4">
             <div>
@@ -89,7 +98,7 @@ export default function LoginPage() {
             <div>
               <div className="flex items-center justify-between mb-1">
                 <label htmlFor="login-password" className="label mb-0">Mot de passe</label>
-                <Link href="/mot-de-passe-oublie" className="text-xs text-gold hover:underline">
+                <Link href="/mot-de-passe-oublie" className="text-xs text-[#C8924A] hover:underline">
                   Mot de passe oublié ?
                 </Link>
               </div>
@@ -149,15 +158,28 @@ export default function LoginPage() {
               )}
             </button>
           </form>
+          <p className="mt-4 text-center text-sm text-gray-500">
+            Pas encore inscrit ?{" "}
+            <Link href="/inscription" className="text-[#C8924A] hover:underline font-medium">
+              Créer un compte
+            </Link>
+          </p>
+          <div className="my-5 flex items-center gap-3 text-xs text-gray-400">
+            <span className="h-px flex-1 bg-black/10" />
+            ou
+            <span className="h-px flex-1 bg-black/10" />
+          </div>
+          <SocialAuthButtons disabled={loading} showEmailDivider={false} />
         </div>
 
-        <div className="mt-6 w-full max-w-sm text-center">
+        <footer className={styles.footer}>
           <div className="flex justify-center gap-4 text-xs text-gray-400">
             <Link href="/cgu" className="hover:underline">CGU</Link>
             <Link href="/confidentialite" className="hover:underline">Confidentialité</Link>
           </div>
           <p className="mt-2 text-[11px] text-gray-300">© 2026 Mohasib AI</p>
-        </div>
-    </div>
+        </footer>
+      </section>
+    </main>
   );
 }

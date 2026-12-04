@@ -1,7 +1,8 @@
 "use client";
 
 import { useState } from "react";
-import { Check, Copy, Linkedin, MessageCircle, Share2 } from "lucide-react";
+import { Check, Copy, MessageCircle, Share2 } from "lucide-react";
+import { Linkedin } from "lucide-react";
 
 type DocumentShareButtonsProps = {
   title: string;

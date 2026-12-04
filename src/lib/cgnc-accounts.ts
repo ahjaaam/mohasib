@@ -40,7 +40,8 @@ export const cgncAccounts: CgncAccount[] = [
   { code: "7119", label: "RRR accordés sur ventes de marchandises" },
   { code: "7121", label: "Ventes de biens produits" },
   { code: "7129", label: "RRR accordés sur ventes de biens et services produits" },
-  { code: "7131", label: "Ventes de services" },
+  { code: "7124", label: "Ventes de services produits au Maroc" },
+  { code: "7131", label: "Variation des stocks de produits en cours" },
   { code: "7141", label: "Travaux facturés" },
   { code: "7161", label: "Produits des titres de participation" },
   { code: "7311", label: "Intérêts et produits financiers" },
@@ -58,6 +59,7 @@ export const cgncAccounts: CgncAccount[] = [
   { code: "4456", label: "État TVA déductible" },
   { code: "4481", label: "Dettes sociales (CNSS)" },
   { code: "4491", label: "Dettes diverses" },
+  { code: "4497", label: "Comptes transitoires ou d’attente – créditeurs" },
 
   // Classe 5 — Trésorerie
   { code: "5141", label: "Banques" },

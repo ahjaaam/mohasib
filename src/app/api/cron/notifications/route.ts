@@ -1,5 +1,6 @@
 import { NextResponse } from "next/server";
 import { createAdminClient } from "@/lib/supabase/admin";
+import { notifyStalledOnboarding } from "@/lib/onboarding-notifications";
 import { dispatchNotificationCampaign } from "@/lib/admin-notifications";
 
 export async function GET(request: Request) {
@@ -19,5 +20,10 @@ export async function GET(request: Request) {
       results.push({ id: campaign.id, ok: false, error: message });
     }
   }
-  return NextResponse.json({ ok: true, processed: results.length, results });
+  try {
+    const onboarding = await notifyStalledOnboarding();
+    return NextResponse.json({ ok: true, processed: results.length, results, onboarding });
+  } catch {
+    return NextResponse.json({ ok: false, processed: results.length, results, error: "Notifications onboarding indisponibles." }, { status: 503 });
+  }
 }

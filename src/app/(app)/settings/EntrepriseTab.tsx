@@ -1,15 +1,17 @@
 "use client";
 
+import { VStack } from "@astryxdesign/core/VStack";
+
 import { useState, useRef } from "react";
 import { createClient } from "@/lib/supabase/client";
 import toast from "react-hot-toast";
 import { translateError } from "@/lib/errors";
 import { Upload } from "lucide-react";
 import PilotTaxPolicy from "./PilotTaxPolicy";
-import { isMissingDatabaseColumn } from "@/lib/schema-compatibility";
 import Switch from "@/components/Switch";
 
 interface Props {
+  onSaved?: () => void;
   userId: string;
   company: any;
 }
@@ -17,10 +19,10 @@ interface Props {
 const FORMES = ["SARL", "SA", "SNC", "Auto-entrepreneur", "Personne physique", "Association", "Autre"];
 const BANQUES = ["Attijariwafa", "CIH", "BMCE", "BCP", "Société Générale", "BMCI", "CDG", "Al Barid Bank", "Autre"];
 const TVA_TAUX = [7, 10, 14, 20];
-const TVA_REGIME = ["Mensuel", "Trimestriel", "Annuel"];
+const TVA_REGIME = ["Mensuel", "Trimestriel"];
 const DELAIS = ["Immédiat", "15 jours", "30 jours", "45 jours", "60 jours"];
 
-export default function EntrepriseTab({ userId, company }: Props) {
+export default function EntrepriseTab({ userId, company, onSaved }: Props) {
   const supabase = createClient();
   const logoRef = useRef<HTMLInputElement>(null);
   const [saving, setSaving] = useState(false);
@@ -46,8 +48,6 @@ export default function EntrepriseTab({ userId, company }: Props) {
     tva_assujetti: company.tva_assujetti ?? true,
     tva_taux_defaut: company.tva_taux_defaut ?? 20,
     tva_regime: company.tva_regime ?? "Mensuel",
-    payroll_amo_regime: company.payroll_amo_regime ?? "standard",
-    payroll_tfp_exempt: company.payroll_tfp_exempt ?? false,
     invoice_prefix: company.invoice_prefix ?? "F-",
     invoice_payment_delay: company.invoice_payment_delay ?? "30 jours",
     invoice_payment_method: company.invoice_payment_method ?? "Virement bancaire",
@@ -78,6 +78,7 @@ export default function EntrepriseTab({ userId, company }: Props) {
       }
       const { data: publicUrl } = supabase.storage.from("logos").getPublicUrl(data.path);
       set("logo_url", publicUrl.publicUrl);
+      onSaved?.();
       toast.success("Logo mis à jour");
     } catch (error) {
       console.error("[company-logo-upload] Unexpected upload failure:", error);
@@ -103,33 +104,29 @@ export default function EntrepriseTab({ userId, company }: Props) {
       capital_social: form.capital_social ? Number(form.capital_social) : null,
       tva_taux_defaut: Number(form.tva_taux_defaut),
     };
-    let result = await supabase.from("companies").update(payload).eq("user_id", userId).select("id").maybeSingle();
-    const missingMigration104 = ["tva_tax_point", "payroll_amo_regime", "payroll_tfp_exempt"]
-      .some((column) => isMissingDatabaseColumn(result.error, "companies", column));
-    if (missingMigration104 && form.payroll_amo_regime === "standard" && !form.payroll_tfp_exempt) {
-      const legacyPayload = Object.fromEntries(Object.entries(payload).filter(([key]) =>
-        !["tva_tax_point", "payroll_amo_regime", "payroll_tfp_exempt"].includes(key)));
-      result = await supabase.from("companies").update(legacyPayload).eq("user_id", userId).select("id").maybeSingle();
-    }
+    const result = await supabase.from("companies").update(payload).eq("user_id", userId).select("id").maybeSingle();
     const { data, error } = result;
     setSaving(false);
     if (error) toast.error(translateError(error));
     else if (!data) toast.error("Entreprise introuvable. Rechargez la page avant de réessayer.");
-    else toast.success("Informations enregistrées");
+    else {
+      onSaved?.();
+      toast.success("Informations enregistrées");
+    }
   }
 
   const previewPrefix = (form.invoice_prefix || "F-").trim();
   const previewNumber = `${previewPrefix}${previewPrefix.endsWith("-") ? "" : "-"}${new Date().getFullYear()}-001`;
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-7">
       {/* Logo */}
-      <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-5">
-        <h3 className="text-[13px] font-semibold text-[#1A1A2E] mb-3">Logo de l&apos;entreprise</h3>
+      <VStack as="section">
+        <h3 className="mb-4 border-b border-astryx-border pb-2 text-sm font-semibold text-astryx-text">Logo de l&apos;entreprise</h3>
         <div className="flex items-center gap-5">
           <div
             onClick={() => logoRef.current?.click()}
-            className="w-[100px] h-[100px] border-2 border-dashed border-[rgba(0,0,0,0.14)] rounded-xl flex flex-col items-center justify-center cursor-pointer hover:border-[#C8924A] transition-colors bg-[#FAFAF6] flex-shrink-0"
+            className="w-[100px] h-[100px] border-2 border-dashed border-[rgba(0,0,0,0.14)] rounded-xl flex flex-col items-center justify-center cursor-pointer hover:border-gold transition-colors bg-[#FFFFFF] flex-shrink-0"
           >
             {form.logo_url ? (
               <img src={form.logo_url} alt="Logo" className="w-full h-full object-contain rounded-xl p-2" />
@@ -159,11 +156,11 @@ export default function EntrepriseTab({ userId, company }: Props) {
           className="hidden"
           onChange={e => e.target.files?.[0] && uploadLogo(e.target.files[0])}
         />
-      </div>
+      </VStack>
 
       {/* Company Info */}
-      <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-5">
-        <h3 className="text-[13px] font-semibold text-[#1A1A2E] mb-4">Informations de l&apos;entreprise</h3>
+      <VStack as="section">
+        <h3 className="mb-4 border-b border-astryx-border pb-2 text-sm font-semibold text-astryx-text">Informations de l&apos;entreprise</h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div className="flex flex-col gap-1.5">
             <label className="text-[11px] font-medium text-[#6B7280]">Raison sociale *</label>
@@ -233,11 +230,11 @@ export default function EntrepriseTab({ userId, company }: Props) {
             <input className="input" value={form.whatsapp} onChange={e => set("whatsapp", e.target.value)} placeholder="+212 6XX XXX XXX" />
           </div>
         </div>
-      </div>
+      </VStack>
 
       {/* TVA */}
-      <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-5">
-        <h3 className="text-[13px] font-semibold text-[#1A1A2E] mb-4">Paramètres TVA</h3>
+      <VStack as="section">
+        <h3 className="mb-4 border-b border-astryx-border pb-2 text-sm font-semibold text-astryx-text">Paramètres TVA</h3>
         <div className="flex flex-col gap-3">
           <div className="flex min-h-14 items-center justify-between gap-4 py-1">
             <div className="min-w-0">
@@ -267,31 +264,14 @@ export default function EntrepriseTab({ userId, company }: Props) {
             </div>
           )}
         </div>
-      </div>
+      </VStack>
+
 
       {company.id && <PilotTaxPolicy companyId={company.id} />}
 
-      <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-5">
-        <h3 className="text-[13px] font-semibold text-[#1A1A2E] mb-4">Paramètres sociaux employeur</h3>
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-          <div className="flex flex-col gap-1.5">
-            <label className="text-[11px] font-medium text-[#6B7280]">Régime AMO</label>
-            <select className="input" value={form.payroll_amo_regime} onChange={e => set("payroll_amo_regime", e.target.value)}>
-              <option value="standard">AMO standard</option>
-              <option value="solidarity_only">Solidarité 1,85 % — couverture groupe éligible</option>
-            </select>
-          </div>
-          <label className="flex items-center gap-3 rounded-lg border border-[rgba(0,0,0,0.08)] px-3 py-2.5 text-[12px] text-[#374151]">
-            <input type="checkbox" checked={form.payroll_tfp_exempt} onChange={e => set("payroll_tfp_exempt", e.target.checked)} />
-            Employeur légalement exonéré de la TFP
-          </label>
-        </div>
-        <p className="text-[10.5px] text-[#9CA3AF] mt-2">Ces exceptions doivent être justifiées par la situation CNSS de l&apos;employeur.</p>
-      </div>
-
       {/* Invoice Settings */}
-      <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-5">
-        <h3 className="text-[13px] font-semibold text-[#1A1A2E] mb-4">Paramètres des factures</h3>
+      <VStack as="section">
+        <h3 className="mb-4 border-b border-astryx-border pb-2 text-sm font-semibold text-astryx-text">Paramètres des factures</h3>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div className="flex flex-col gap-1.5">
             <label className="text-[11px] font-medium text-[#6B7280]">Préfixe numérotation</label>
@@ -317,11 +297,11 @@ export default function EntrepriseTab({ userId, company }: Props) {
             />
           </div>
         </div>
-      </div>
+      </VStack>
 
       {/* Bank Details */}
-      <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-5">
-        <h3 className="text-[13px] font-semibold text-[#1A1A2E] mb-1">Coordonnées bancaires</h3>
+      <VStack as="section">
+        <h3 className="mb-4 border-b border-astryx-border pb-2 text-sm font-semibold text-astryx-text">Coordonnées bancaires</h3>
         <p className="text-[11.5px] text-[#6B7280] mb-4">Ces informations apparaîtront sur vos factures</p>
         <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           <div className="flex flex-col gap-1.5">
@@ -340,7 +320,7 @@ export default function EntrepriseTab({ userId, company }: Props) {
             <input className="input" value={form.iban} onChange={e => set("iban", e.target.value)} placeholder="MA..." />
           </div>
         </div>
-      </div>
+      </VStack>
 
       <button
         onClick={save}

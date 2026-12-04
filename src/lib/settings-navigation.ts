@@ -1,17 +1,5 @@
-import {
-  Building2,
-  CalendarDays,
-  CreditCard,
-  FileText,
-  MessageSquare,
-  Package,
-  Palette,
-  Plug,
-  ScrollText,
-  User,
-  Users,
-  type LucideIcon,
-} from "lucide-react";
+import type { LucideIcon } from "lucide-react";
+import { Building2, CalendarDays, CreditCard, MessageSquare, Package, Palette, Plug, ScrollText, User, Users } from "lucide-react";
 
 export type SettingsTab = {
   id: string;
@@ -26,10 +14,7 @@ export const SETTINGS_TABS: SettingsTab[] = [
   { id: "profil", label: "Profil personnel", icon: User, permission: "settings:update" },
   { id: "apparence", label: "Apparence", icon: Palette, permission: "settings:update" },
   { id: "abonnement", label: "Abonnement", icon: CreditCard, ownerOnly: true },
-  { id: "integrations", label: "Intégrations", icon: Plug, permission: "settings:update" },
-  { id: "articles", label: "Articles & prestations", icon: Package, permission: "settings:update" },
   { id: "ecritures", label: "Écritures Auto", icon: ScrollText, permission: "settings:update" },
-  { id: "tva", label: "Déclaration TVA", icon: FileText, permission: "settings:update" },
   { id: "echeances", label: "Échéances", icon: CalendarDays, permission: "settings:update" },
   { id: "messages", label: "Messages", icon: MessageSquare, permission: "settings:update" },
   { id: "equipe", label: "Équipe", icon: Users, permission: "settings:manage_team" },
@@ -51,7 +36,7 @@ export const CLIENT_DOSSIER_SETTINGS_TABS: SettingsTab[] = [
   { id: "integrations", label: "Intégrations", icon: Plug },
 ];
 
-const FREE_PLAN_TABS = new Set(["entreprise", "profil", "apparence", "abonnement", "articles", "messages"]);
+const FREE_PLAN_TABS = new Set(["entreprise", "profil", "apparence", "abonnement", "messages"]);
 
 export function settingsTabAllowedOnPlan(tabId: string, plan: string) {
   return plan !== "free" || FREE_PLAN_TABS.has(tabId);

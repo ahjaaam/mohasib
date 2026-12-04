@@ -1,4 +1,6 @@
 import type { MetadataRoute } from "next";
+import { ROUTES } from "@/lib/routes";
+import { WORKSPACE_LABELS } from "@/lib/workspace-labels";
 
 export default function manifest(): MetadataRoute.Manifest {
   return {
@@ -6,12 +8,12 @@ export default function manifest(): MetadataRoute.Manifest {
     name: "Mohasib — Comptabilité IA",
     short_name: "Mohasib",
     description:
-      "Factures, TVA, paie et comptabilité pour les entreprises marocaines.",
-    start_url: "/tableau-de-bord?source=pwa",
+      "Factures, paiements et comptabilité pour les entreprises marocaines.",
+    start_url: `${ROUTES.DASHBOARD}?source=pwa`,
     scope: "/",
     display: "standalone",
     orientation: "any",
-    background_color: "#FAFAF6",
+    background_color: "#FFFFFF",
     theme_color: "#0D1526",
     lang: "fr-MA",
     categories: ["business", "finance", "productivity"],
@@ -37,9 +39,9 @@ export default function manifest(): MetadataRoute.Manifest {
     ],
     shortcuts: [
       {
-        name: "Tableau de bord",
-        short_name: "Accueil",
-        url: "/tableau-de-bord?source=pwa-shortcut",
+        name: WORKSPACE_LABELS.OVERVIEW,
+        short_name: WORKSPACE_LABELS.OVERVIEW,
+        url: `${ROUTES.DASHBOARD}?source=pwa-shortcut`,
         icons: [{ src: "/icons/icon-192.png", sizes: "192x192" }],
       },
       {

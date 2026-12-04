@@ -102,7 +102,7 @@ export default function BulkInvoiceImportModal({ open, dossierId, documentType =
         <div className="overflow-y-auto p-5">
           <button type="button" onClick={() => inputRef.current?.click()} disabled={importing || files.length >= MAX_FILES}
             className="flex w-full flex-col items-center justify-center rounded-xl border-2 border-dashed border-[#D8C3A3] bg-[#FFFCF7] px-5 py-7 text-center hover:bg-[#FFF8ED] disabled:opacity-50">
-            <span className="mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-[#FAF0DF] text-[#C8924A]"><Upload size={18} /></span>
+            <span className="mb-2 flex h-10 w-10 items-center justify-center rounded-full bg-[#FAF0DF] text-gold"><Upload size={18} /></span>
             <span className="text-[13px] font-semibold text-[#1A1A2E]">
               {isAvoir ? "Sélectionner plusieurs avoirs clients" : "Sélectionner plusieurs factures"}
             </span>
@@ -114,7 +114,7 @@ export default function BulkInvoiceImportModal({ open, dossierId, documentType =
             <div className="mt-4 overflow-hidden rounded-xl border border-black/10">
               {files.map((item, index) => (
                 <div key={`${item.file.name}-${item.file.size}`} className="flex items-center gap-3 border-b border-gray-100 px-3 py-2.5 last:border-b-0">
-                  <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-[#F4F1EA] text-[#C8924A]">{fileIcon(item.file.name)}</span>
+                  <span className="flex h-8 w-8 flex-shrink-0 items-center justify-center rounded-lg bg-[#F4F1EA] text-gold">{fileIcon(item.file.name)}</span>
                   <div className="min-w-0 flex-1">
                     <div className="truncate text-[11.5px] font-semibold text-[#1A1A2E]">{item.file.name}</div>
                     <div className={`truncate text-[10px] ${item.state === "error" ? "text-red-600" : "text-[#9CA3AF]"}`}>
@@ -124,7 +124,7 @@ export default function BulkInvoiceImportModal({ open, dossierId, documentType =
                       {item.state === "error" && item.error}
                     </div>
                   </div>
-                  {item.state === "uploading" && <Loader2 size={15} className="animate-spin text-[#C8924A]" />}
+                  {item.state === "uploading" && <Loader2 size={15} className="animate-spin text-gold" />}
                   {item.state === "done" && <CheckCircle2 size={15} className="text-emerald-600" />}
                   {item.state === "error" && <XCircle size={15} className="text-red-500" />}
                   {item.state === "ready" && <button disabled={importing} onClick={() => setFiles(current => current.filter((_, itemIndex) => itemIndex !== index))} className="rounded p-1 text-[#9CA3AF] hover:bg-red-50 hover:text-red-600"><X size={14} /></button>}

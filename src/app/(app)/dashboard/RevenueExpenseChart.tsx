@@ -25,15 +25,21 @@ function compactMad(value: number) {
 }
 
 function exactMad(value: number) {
-  return `${value.toLocaleString("fr-MA", { minimumFractionDigits: 0, maximumFractionDigits: 2 })} MAD`;
+  return `${value.toLocaleString("fr-MA", { minimumFractionDigits: 2, maximumFractionDigits: 2 })} MAD`;
 }
 
 export default function RevenueExpenseChart({
   data,
   periodLabel,
+  incomingLabel = "Revenus",
+  outgoingLabel = "Dépenses",
+  ariaLabel,
 }: {
   data: FinanceChartPoint[];
   periodLabel: string;
+  incomingLabel?: string;
+  outgoingLabel?: string;
+  ariaLabel?: string;
 }) {
   const highestValue = Math.max(0, ...data.flatMap((point) => [point.revenue, point.expenses]));
 
@@ -41,17 +47,17 @@ export default function RevenueExpenseChart({
     <div
       className="revenue-expense-chart h-[210px] border border-[rgba(0,0,0,0.08)] bg-white p-3"
       role="region"
-      aria-label={`Revenus et dépenses pour ${periodLabel}`}
+      aria-label={ariaLabel ?? `${incomingLabel} et ${outgoingLabel.toLowerCase()} pour ${periodLabel}`}
     >
       <div className="mb-2 flex h-5 items-center justify-between gap-3">
         <div className="flex items-center gap-3 text-[10.5px] font-medium text-[#6B7280]">
           <span className="flex items-center gap-1.5">
             <span className="h-2 w-2 bg-[var(--revenue-chart-color)]" aria-hidden="true" />
-            Revenus
+            {incomingLabel}
           </span>
           <span className="flex items-center gap-1.5">
             <span className="h-2 w-2 bg-[var(--expense-chart-color)]" aria-hidden="true" />
-            Dépenses
+            {outgoingLabel}
           </span>
         </div>
 
@@ -87,7 +93,7 @@ export default function RevenueExpenseChart({
               cursor={{ fill: "rgba(13,21,38,0.035)" }}
               formatter={(value: number, name: string) => [
                 exactMad(Number(value)),
-                name === "revenue" ? "Revenus" : "Dépenses",
+                name === "revenue" ? incomingLabel : outgoingLabel,
               ]}
               labelFormatter={(label) => label}
               labelStyle={{ color: "#1A1A2E", fontSize: 11, fontWeight: 600 }}

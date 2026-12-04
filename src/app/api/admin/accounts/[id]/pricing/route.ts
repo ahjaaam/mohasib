@@ -1,68 +1,19 @@
 import { NextResponse } from "next/server";
 import { logAdminAudit, requireAdminApi } from "@/lib/admin-api";
-import {
-  calculatePricing,
-  normalizePricingConfiguration,
-  pricingEntitlements,
-} from "@/lib/pricing";
+import { parsePackageQuote } from "@/lib/admin-packages";
 
 export async function POST(request: Request, { params }: { params: Promise<{ id: string }> }) {
   const { id } = await params;
   const { user, admin, response } = await requireAdminApi();
   if (response) return response;
-
-  const configuration = normalizePricingConfiguration(await request.json());
-  if (!configuration) {
-    return NextResponse.json({ message: "Configuration tarifaire invalide" }, { status: 400 });
-  }
-
-  const { data: company } = await admin!.from("companies").select("*").eq("id", id).maybeSingle();
+  const quote = parsePackageQuote(await request.json().catch(() => null));
+  if (!quote) return NextResponse.json({ message: "Offre invalide. Vérifiez les montants, les limites et le motif." }, { status: 400 });
+  const { data: company, error: readError } = await admin!.from("companies").select("id,raison_sociale,pricing_configuration,quoted_monthly_mad").eq("id", id).maybeSingle();
+  if (readError) return NextResponse.json({ message: "Lecture du compte impossible." }, { status: 500 });
   if (!company) return NextResponse.json({ message: "Compte introuvable" }, { status: 404 });
-
-  const result = calculatePricing(configuration);
-  const entitlements = pricingEntitlements(configuration);
-  const pricingUpdate = await admin!.rpc("admin_save_company_pricing", {
-    p_company_id: id,
-    p_plan: configuration.audience,
-    p_pricing_configuration: configuration,
-    p_quoted_monthly_mad: result.monthlyTotal,
-    p_ocr_limit: entitlements.ocrLimit,
-    p_storage_gb: -1,
-    p_dossiers_limit: entitlements.dossiersLimit,
-    p_users_limit: entitlements.usersLimit,
-    p_employee_limit: entitlements.employeeLimit,
-    p_created_by_email: user!.email,
-  });
-  if (pricingUpdate.error) {
-    const migrationHint = pricingUpdate.error.message.includes("admin_save_company_pricing")
-      ? " Appliquez d’abord la migration 091_current_pricing_configuration.sql."
-      : "";
-    return NextResponse.json({ message: `${pricingUpdate.error.message}${migrationHint}` }, { status: 400 });
-  }
-  const pricingRow = Array.isArray(pricingUpdate.data) ? pricingUpdate.data[0] : pricingUpdate.data;
-  const companyPlan = pricingRow?.company_plan ?? company.plan;
-  const activeSubscriptionsUpdated = Number(pricingRow?.active_subscriptions_updated ?? 0);
-
-  await logAdminAudit({
-    adminEmail: user!.email!,
-    action: "PRICING_CONFIGURATION_UPDATE",
-    entityType: "company",
-    entityId: id,
-    entityLabel: company.raison_sociale,
-    companyId: id,
-    oldValues: {
-      plan: company.plan,
-      pricing_configuration: company.pricing_configuration,
-      quoted_monthly_mad: company.quoted_monthly_mad,
-    },
-    newValues: {
-      plan: companyPlan,
-      pricing_configuration: configuration,
-      quoted_monthly_mad: result.monthlyTotal,
-      entitlements,
-      active_subscriptions_updated: activeSubscriptionsUpdated,
-    },
-  });
-
-  return NextResponse.json({ ok: true, configuration, result, entitlements });
+  const { error } = await admin!.from("companies").update({ pricing_configuration: quote, quoted_monthly_mad: quote.monthly }).eq("id", id);
+  if (error) return NextResponse.json({ message: "Enregistrement de l’offre impossible." }, { status: 500 });
+  await logAdminAudit({ adminEmail: user!.email!, action: "PACKAGE_QUOTE_SAVE", entityType: "company", entityId: id, entityLabel: company.raison_sociale, companyId: id,
+    oldValues: { pricing_configuration: company.pricing_configuration, quoted_monthly_mad: company.quoted_monthly_mad }, newValues: { pricing_configuration: quote, quoted_monthly_mad: quote.monthly } });
+  return NextResponse.json({ ok: true, quote });
 }

@@ -1,13 +1,4 @@
-import {
-  Archive,
-  BarChart3,
-  Check,
-  FileText,
-  Landmark,
-  Mail,
-  ShieldCheck,
-  UsersRound,
-} from "lucide-react";
+import { BarChart3, Check, FileText, Landmark, Mail } from "lucide-react";
 import styles from "./WorkflowShowcase.module.css";
 
 const Status = ({ tone, children }: { tone: "success" | "warning" | "neutral"; children: React.ReactNode }) => (
@@ -92,47 +83,11 @@ function FinanceVisual() {
   );
 }
 
-function VatVisual() {
-  return (
-    <div className={styles.visualStack}>
-      <div className={`${styles.darkPanel} ${styles.offsetRight}`}>
-        <span className={styles.goldLabel}>Déclaration TVA — Juillet 2026</span>
-        <div className={styles.dataRow}><span>TVA collectée</span><strong>42 860,00</strong></div>
-        <div className={styles.dataRow}><span>TVA déductible</span><strong>17 340,00</strong></div>
-        <div className={styles.dataRow}><strong>À payer</strong><strong>25 520,00 MAD</strong></div>
-      </div>
-      <div className={`${styles.panel} ${styles.offsetLeft}`}>
-        <div className={styles.checkRow}><Check size={12} /><span>Écritures équilibrées · 248 lignes</span></div>
-        <div className={styles.checkRow}><Check size={12} /><span>Pièces justificatives · 100 %</span></div>
-        <div className={`${styles.checkRow} ${styles.highlight}`}><span>2 taux à confirmer</span></div>
-      </div>
-      <div className={styles.exportRow}><span>Export comptable · CSV / Sage</span><Status tone="success">Prêt</Status></div>
-    </div>
-  );
-}
-
-function PayrollVisual() {
-  return (
-    <div className={styles.visualStack}>
-      <div className={styles.panel}>
-        <div className={styles.panelHeading}><span>Paie — Août 2026</span><span>14 salariés</span></div>
-        <div className={styles.transaction}><span>K. Benali · Net 9 240,00</span><Status tone="success">Prêt</Status></div>
-        <div className={styles.transaction}><span>S. Alaoui · Net 7 810,00</span><Status tone="warning">Prime ?</Status></div>
-      </div>
-      <div className={`${styles.validation} ${styles.offsetLeft}`}>Variable manquante : prime de rendement</div>
-      <div className={`${styles.darkPanel} ${styles.matchLine}`}><span>Validation — Direction</span><small>1 étape restante</small></div>
-      <div className={styles.exportRow}><Archive size={13} /><span>Bulletins juillet archivés · 14 PDF</span></div>
-    </div>
-  );
-}
-
 const workflows = [
   { label: "Achats et notes de frais", title: "Passez de la facture reçue à l’écriture préparée", description: "Mohasib collecte vos pièces, extrait les données utiles et prépare la saisie. Vous contrôlez avant validation.", icon: Mail, visual: SupplierVisual },
-  { label: "Transactions bancaires", title: "Centralisez et organisez vos mouvements bancaires", description: "Mohasib importe vos transactions et rassemble les informations utiles pour faciliter leur suivi et leur classement.", icon: Landmark, visual: TransactionsVisual },
+  { label: "Transactions", title: "Importez, vérifiez et rapprochez vos mouvements", description: "Mohasib lit vos relevés, organise les entrées et sorties et vous aide à les relier aux factures et justificatifs.", icon: Landmark, visual: TransactionsVisual },
   { label: "Facturation et recouvrement", title: "Suivez chaque facture jusqu’au paiement", description: "Créez vos factures, suivez leurs échéances et préparez vos relances dans le même espace.", icon: FileText, visual: BillingVisual },
   { label: "Pilotage financier", title: "Repérez rapidement ce qui mérite votre attention", description: "Suivez vos indicateurs à jour et identifiez les écarts à analyser sans reconstruire vos tableaux à la main.", icon: BarChart3, visual: FinanceVisual },
-  { label: "TVA et exports comptables", title: "Préparez une TVA plus simple à contrôler", description: "Mohasib vérifie les écritures, réunit les pièces et prépare les exports avant votre validation.", icon: ShieldCheck, visual: VatVisual },
-  { label: "Paie et administration", title: "Centralisez les variables et les validations de paie", description: "Rassemblez les éléments de paie, suivez les validations et conservez l’historique de chaque période.", icon: UsersRound, visual: PayrollVisual },
 ] as const;
 
 export default function WorkflowShowcase() {

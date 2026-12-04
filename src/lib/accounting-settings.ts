@@ -27,7 +27,7 @@ export const ROUNDING_ACCOUNT_CLASSES = [1, 2, 3, 4, 5, 6, 7];
 
 export const DEFAULT_ACCOUNTING_SETTINGS: AccountingSettings = {
   clientAccount: "3421",
-  salesAccount: "7131",
+  salesAccount: "7124",
   collectedTvaAccount: "4455",
   supplierAccount: "4411",
   recoverableTvaAccount: "3455",
@@ -93,6 +93,16 @@ function normalizeCategoryAccounts(value: unknown, defaults: Record<string, stri
   return normalized;
 }
 
+function normalizeLegacyRevenueCategories(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return value;
+  const previousDefaults: Record<string, string> = { Services: "7131", Honoraires: "7121", "Autre revenu": "7131", __default: "7131" };
+  return Object.fromEntries(Object.entries(value).map(([category, code]) => [
+    category,
+    typeof code === "string" && code === previousDefaults[category]
+      ? DEFAULT_REVENUE_CATEGORY_ACCOUNTS[category] : code,
+  ]));
+}
+
 export function normalizeAccountingSettings(value: unknown): AccountingSettings {
   if (!value || typeof value !== "object" || Array.isArray(value)) {
     return cloneDefaults();
@@ -102,7 +112,8 @@ export function normalizeAccountingSettings(value: unknown): AccountingSettings 
   const baseSettings = Object.fromEntries(
     (Object.keys(ACCOUNTING_SETTING_CLASSES) as BaseAccountingSettingKey[]).map(key => {
       const fallback = DEFAULT_ACCOUNTING_SETTINGS[key];
-      const candidate = input[key];
+      // Earlier versions stored 7131 as the default sales account.
+      const candidate = key === "salesAccount" && input[key] === "7131" ? fallback : input[key];
       return [key, isValidAccountingAccountCode(candidate, ACCOUNTING_SETTING_CLASSES[key]) ? candidate : fallback];
     }),
   ) as Pick<AccountingSettings, BaseAccountingSettingKey>;
@@ -114,7 +125,9 @@ export function normalizeAccountingSettings(value: unknown): AccountingSettings 
       ? { roundingDebitAccount: input.roundingDebitAccount } : {}),
     ...(isValidAccountingAccountCode(input.roundingCreditAccount, ROUNDING_ACCOUNT_CLASSES)
       ? { roundingCreditAccount: input.roundingCreditAccount } : {}),
-    revenueCategoryAccounts: normalizeCategoryAccounts(input.revenueCategoryAccounts, DEFAULT_REVENUE_CATEGORY_ACCOUNTS, [7]),
+    revenueCategoryAccounts: normalizeCategoryAccounts(
+      normalizeLegacyRevenueCategories(input.revenueCategoryAccounts), DEFAULT_REVENUE_CATEGORY_ACCOUNTS, [7],
+    ),
     expenseCategoryAccounts: normalizeCategoryAccounts(input.expenseCategoryAccounts, DEFAULT_EXPENSE_CATEGORY_ACCOUNTS, [2, 6]),
   };
 }

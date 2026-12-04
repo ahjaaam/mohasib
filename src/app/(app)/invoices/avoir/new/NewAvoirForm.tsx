@@ -1,5 +1,7 @@
 "use client";
 
+import { useWorkspaceState, useWorkspaceDraft } from "@/hooks/useWorkspaceState";
+
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
@@ -66,7 +68,7 @@ export default function NewAvoirForm({
   const supabase = createClient();
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [created, setCreated] = useState<{ id: string; number: string; clientEmail?: string | null } | null>(null);
+  const [created, setCreated] = useWorkspaceState<{ id: string; number: string; clientEmail?: string | null } | null>("new-credit-note.created", null);
   const [waState, setWaState] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [emailState, setEmailState] = useState<"idle" | "loading" | "success" | "error">("idle");
   const [pdfState, setPdfState] = useState<"idle" | "loading" | "error">("idle");
@@ -75,7 +77,7 @@ export default function NewAvoirForm({
 
   const today = new Date().toISOString().split("T")[0];
 
-  const [form, setForm] = useState({
+  const [form, setForm] = useWorkspaceState("new-credit-note.form", {
     num: nextNumber,
     client_id: "",
     date: today,
@@ -84,8 +86,8 @@ export default function NewAvoirForm({
     notes: "",
   });
 
-  const [lines, setLines] = useState<LineItem[]>([emptyLine()]);
-  const [vatTreatment, setVatTreatment] = useState<InvoiceVatTreatment | "">("");
+  const [lines, setLines] = useWorkspaceState<LineItem[]>("new-credit-note.lines", [emptyLine()]);
+  const [vatTreatment, setVatTreatment] = useWorkspaceState<InvoiceVatTreatment | "">("new-credit-note.vatTreatment", "");
 
   useEffect(() => {
     supabase
@@ -166,6 +168,8 @@ export default function NewAvoirForm({
     const text = `${err?.code ?? ""} ${err?.message ?? ""} ${err?.details ?? ""}`;
     return text.includes("23505") || text.includes("idx_invoices_number") || /duplicate key/i.test(text);
   }
+
+  const markDraftSaved = useWorkspaceDraft("credit-note", { form: { ...form, num: undefined }, lines, vatTreatment });
 
   async function save(status: "draft" | "sent") {
     if (!form.client_id) { setError("Veuillez sélectionner un client."); return; }
@@ -258,9 +262,10 @@ export default function NewAvoirForm({
     }
 
     setSaving(false);
+    markDraftSaved(status === "draft");
     if (status === "draft") {
       toast.success(`Brouillon ${row.invoice_number} enregistré`);
-      router.push(backHref ?? "/factures?mode=avoirs");
+      router.push(backHref ?? "/factures");
       router.refresh();
     } else {
       toast.success(`Avoir ${row.invoice_number} émis et comptabilisé`);
@@ -336,7 +341,7 @@ export default function NewAvoirForm({
   if (created) {
     return (
       <div className="bg-white border border-[rgba(0,0,0,0.08)] rounded-xl p-8 flex flex-col items-center text-center gap-4">
-        <PartyPopper size={36} className="text-[#C8924A]" aria-hidden="true" />
+        <PartyPopper size={36} className="text-gold" aria-hidden="true" />
         <div>
           <p className="text-[15px] font-semibold text-[#1A1A2E]">Avoir créé !</p>
           <p className="text-[12.5px] text-[#6B7280] mt-0.5">
@@ -392,10 +397,10 @@ export default function NewAvoirForm({
           </button>
         </div>
         <button
-          onClick={() => { router.push(backHref ?? "/factures?mode=avoirs"); router.refresh(); }}
+          onClick={() => { router.push(backHref ?? "/factures"); router.refresh(); }}
           className="text-[11.5px] text-[#6B7280] hover:text-[#1A1A2E] underline"
         >
-          Retour aux avoirs
+          Retour aux factures et avoirs
         </button>
       </div>
     );
@@ -498,10 +503,10 @@ export default function NewAvoirForm({
       {/* Line items */}
       <div className="mt-4">
         {catalogItems.length > 0 && (
-          <div className="mb-3 rounded-lg border border-[rgba(200,146,74,0.18)] bg-[#FFF7ED] p-3">
+          <div className="mb-3 rounded-lg border border-gold/[0.18] bg-[#FFF7ED] p-3">
             <div className="flex flex-col gap-2 sm:flex-row sm:items-end">
               <label className="flex flex-1 flex-col gap-1.5">
-                <span className="text-[11px] font-semibold text-[#C8924A]">Ajouter un article enregistré</span>
+                <span className="text-[11px] font-semibold text-gold">Ajouter un article enregistré</span>
                 <select
                   className="input bg-white"
                   value={selectedCatalogItem}
@@ -519,7 +524,7 @@ export default function NewAvoirForm({
                   ))}
                 </select>
               </label>
-              <p className="pb-2 text-[11px] font-medium text-[#C8924A]">Ajout automatique après sélection.</p>
+              <p className="pb-2 text-[11px] font-medium text-gold">Ajout automatique après sélection.</p>
             </div>
           </div>
         )}
@@ -565,7 +570,7 @@ export default function NewAvoirForm({
               </button>
             </div>
             {(line.desc.trim() || Number(line.pu || 0) > 0) && (
-              <button type="button" onClick={() => saveLineAsCatalogItem(line)} className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-[#C8924A] hover:text-[#C8924A]">
+              <button type="button" onClick={() => saveLineAsCatalogItem(line)} className="mt-1 inline-flex items-center gap-1 text-[11px] font-medium text-gold hover:text-gold">
                 <Save size={11} /> Enregistrer cette ligne comme article
               </button>
             )}

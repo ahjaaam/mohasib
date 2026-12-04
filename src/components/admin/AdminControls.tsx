@@ -1,6 +1,7 @@
 "use client";
 
 import { useState } from "react";
+import { resolveAccountQuote } from "@/lib/admin-packages";
 import { useRouter } from "next/navigation";
 import AdminPricingConfigurator from "@/components/admin/AdminPricingConfigurator";
 
@@ -16,32 +17,27 @@ const NUMERIC_LIMITS = [
   ["storage_gb", "Stockage (Go)"],
   ["dossiers_limit", "Espaces clients"],
   ["users_limit", "Utilisateurs / collaborateurs"],
-  ["employee_limit", "Employés en paie"],
 ] as const;
 
 const FEATURE_LIMITS = [
   ["has_bank_import", "Import bancaire"],
-  ["has_saisie", "Saisie et écritures automatiques"],
-  ["has_paie", "Paie"],
   ["has_export_fiduciaire", "Exports comptables"],
   ["has_avoirs", "Avoirs"],
-  ["has_bilan", "Bilan et CPC"],
-  ["has_tva_edi", "EDI TVA"],
-  ["has_inbox_global", "Inbox globale cabinet"],
-  ["has_mass_declarations", "Déclarations de masse"],
-  ["has_whatsapp_agent", "Agent WhatsApp"],
 ] as const;
 
 export function AccountControls({
   company,
   override,
   effectiveLimits,
+  requestedPackage,
 }: {
   company: Record<string, any>;
   override?: Record<string, any> | null;
   effectiveLimits: Record<string, any>;
+  requestedPackage?: string | null;
 }) {
   const [busy, setBusy] = useState(false);
+  const savedQuote = resolveAccountQuote(company.pricing_configuration);
   const run = async (endpoint: string, body: Record<string, unknown>) => {
     setBusy(true);
     try { await post(endpoint, body); } catch (error) { alert(error instanceof Error ? error.message : "Erreur"); setBusy(false); }
@@ -66,6 +62,7 @@ export function AccountControls({
       companyId={company.id}
       companyType={company.user_type}
       initialConfiguration={company.pricing_configuration}
+      requestedPackage={requestedPackage}
     />
     <section className="rounded-md border border-[#C8924A]/30 bg-white p-4 shadow-sm">
       <div>
@@ -99,14 +96,14 @@ export function AccountControls({
         </label>
         <label className="text-[10.5px] font-semibold text-gray-600">
           Expiration des droits
-          <input name="expires_at" type="date" defaultValue={override?.expires_at ?? ""} className="input mt-1 text-xs" />
+          <input name="expires_at" type="date" defaultValue={(override?.expires_at || "").slice(0, 10)} className="input mt-1 text-xs" />
         </label>
         <button disabled={busy} className="rounded bg-[#0D1526] px-3 py-2 text-xs font-bold text-white sm:col-span-2 xl:col-span-2">Enregistrer tous les droits</button>
       </form>
     </section>
     <section className="rounded-md border border-black/10 bg-white p-4">
       <h2 className="text-sm font-bold">Abonnement et accès</h2>
-      <p className="mt-1 text-[11px] text-gray-500">Le montant de l’abonnement est repris automatiquement depuis la configuration tarifaire enregistrée.</p>
+      <p className="mt-1 text-[11px] text-gray-500">Appliquer l’offre met à jour les droits et ouvre une nouvelle période. Un accès actif ne prouve pas un paiement.</p>
       <form className="mt-3 grid gap-2 sm:grid-cols-3 xl:grid-cols-6" onSubmit={event => {
         event.preventDefault();
         const body: Record<string, unknown> = Object.fromEntries(new FormData(event.currentTarget));
@@ -121,12 +118,13 @@ export function AccountControls({
           <option value="grace">Délai de grâce</option>
           <option value="expired">Expiré</option>
         </select>
-        <input name="ends_at" type="date" defaultValue={company.subscription_ends_at ?? company.trial_ends_at?.slice(0, 10) ?? ""} className="input text-xs" />
+        <input name="ends_at" type="date" defaultValue={(company.subscription_ends_at || company.trial_ends_at || "").slice(0, 10)} className="input text-xs" />
         <select name="billing_period" className="input text-xs"><option value="monthly">Mensuel</option><option value="annual">Annuel</option></select>
-        <div className="input flex items-center bg-[#FAFAF6] text-xs font-bold text-[#0D1526]">{Number(company.quoted_monthly_mad ?? 0).toLocaleString("fr-MA")} DH / mois</div>
+        <div className="input flex items-center bg-[#FFFFFF] text-xs font-bold text-[#0D1526]">{savedQuote?.monthly ?? "—"} DH / mois · {savedQuote?.annual ?? "—"} DH / an</div>
         <select name="payment_method" className="input text-xs"><option value="">Mode de paiement</option><option value="virement">Virement</option><option value="cmi">CMI</option><option value="especes">Espèces</option><option value="gratuit">Gratuit</option></select>
         <input name="payment_reference" placeholder="Référence paiement" className="input text-xs" />
-        <button disabled={busy} className="rounded border border-black/15 px-3 py-2 text-xs font-bold sm:col-span-3 xl:col-span-3">Mettre à jour l’accès</button>
+        <label className="flex items-center gap-2 text-xs sm:col-span-3 xl:col-span-6"><input type="checkbox" name="payment_confirmed" value="true" />Paiement reçu et vérifié (mode et référence obligatoires)</label>
+        <button disabled={busy} className="rounded border border-black/15 px-3 py-2 text-xs font-bold sm:col-span-3 xl:col-span-3">Appliquer le statut et l’offre</button>
         <button name="access_action" value="restart" disabled={busy} className="rounded bg-[#0D1526] px-3 py-2 text-xs font-bold text-white sm:col-span-3 xl:col-span-3">
           {company.subscription_status === "active" ? "Renouveler l’abonnement" : "Redémarrer l’abonnement"}
         </button>
@@ -186,7 +184,7 @@ export function WorkspaceControls({ workspace }: { workspace: Record<string, any
         {open ? "Fermer" : "Gérer l’espace"}
       </button>
       {open && (
-        <form className="mt-3 grid gap-2 rounded border border-black/10 bg-[#FAFAF6] p-3 sm:grid-cols-2 xl:grid-cols-4" onSubmit={event => {
+        <form className="mt-3 grid gap-2 rounded border border-black/10 bg-[#FFFFFF] p-3 sm:grid-cols-2 xl:grid-cols-4" onSubmit={event => {
           event.preventDefault();
           void submit(event.currentTarget);
         }}>
@@ -268,7 +266,7 @@ export function RequestStatus({ id, current }: { id: string; current?: string | 
 
 export function TicketStatus({ id, current }: { id: string; current?: string | null }) {
   return <select defaultValue={current ?? "nouveau"} className="rounded border border-black/10 bg-white px-2 py-1 text-[11px]" onChange={event => void post(`/api/admin/support-tickets/${id}`, { status: event.target.value }).catch(error => alert(error.message))}>
-    {["nouveau", "contacté", "finalisé", "cancelled"].map(value => <option key={value}>{value}</option>)}
+    {["nouveau", "contacté", "finalisé", "cancelled"].map(value => <option key={value} value={value}>{value === "cancelled" ? "Annulé" : value}</option>)}
   </select>;
 }
 

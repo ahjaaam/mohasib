@@ -9,13 +9,13 @@ export async function adminContext() {
 }
 
 export type AdminNavigationCounts = Partial<Record<
-  "signups" | "requests" | "support" | "waitlist",
+  "signups" | "requests" | "support" | "waitlist" | "demos",
   number
 >>;
 
 export async function adminNavigationCounts(): Promise<AdminNavigationCounts> {
   const admin = createAdminClient();
-  const [signups, upgrades, customRequests, support, waitlist] = await Promise.all([
+  const [signups, upgrades, customRequests, support, waitlist, demos] = await Promise.all([
     admin
       .from("fiduciaire_waitlist")
       .select("id", { count: "exact", head: true })
@@ -38,9 +38,12 @@ export async function adminNavigationCounts(): Promise<AdminNavigationCounts> {
       .select("id", { count: "exact", head: true })
       .eq("request_kind", "demo")
       .eq("status", "pending"),
+    admin.from("demo_requests").select("id", { count: "exact", head: true }).eq("status", "nouveau"),
   ]);
 
+  if ([signups, upgrades, customRequests, support, waitlist, demos].some(result => result.error)) throw new Error("Compteurs administratifs indisponibles.");
   return {
+    demos: demos.count ?? 0,
     signups: signups.count ?? 0,
     requests: (upgrades.count ?? 0) + (customRequests.count ?? 0),
     support: support.count ?? 0,
@@ -50,10 +53,13 @@ export async function adminNavigationCounts(): Promise<AdminNavigationCounts> {
 
 export async function authUserMap() {
   const admin = createAdminClient();
-  const { data } = await admin.auth.admin.listUsers({ page: 1, perPage: 1000 });
   const users = new Map<string, User>();
-  const authUsers = (data.users ?? []) as User[];
-  authUsers.forEach(user => users.set(user.id, user));
+  for (let page = 1; ; page++) {
+    const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 500 });
+    if (error) throw new Error("Impossible de charger les utilisateurs.");
+    (data.users as User[]).forEach(user => users.set(user.id, user));
+    if (data.users.length < 500) break;
+  }
   return users;
 }
 
@@ -66,7 +72,7 @@ export function accountStatus(company: Record<string, unknown>) {
 }
 
 export function formatDate(value?: string | null) {
-  return value ? new Intl.DateTimeFormat("fr-MA", { dateStyle: "medium" }).format(new Date(value)) : "—";
+  return value ? new Intl.DateTimeFormat("fr-MA", { dateStyle: "medium", timeZone: "Africa/Casablanca" }).format(new Date(value)) : "—";
 }
 
 export function formatMoney(value?: number | null) {

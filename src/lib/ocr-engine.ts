@@ -1,3 +1,4 @@
+import { isIsoDate } from "./chat-agent";
 import Anthropic from "@anthropic-ai/sdk";
 import { preprocessImage } from "./image-preprocessor";
 import { normalizeExpenseCategory } from "./utils";
@@ -48,9 +49,8 @@ function normalizeDiscountType(value: unknown) {
 function parseDate(v: unknown): string | null {
   if (!v || typeof v !== "string") return null;
   const dmy = v.match(/^(\d{1,2})\/(\d{1,2})\/(\d{4})$/);
-  if (dmy) return `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}`;
-  if (/^\d{4}-\d{2}-\d{2}$/.test(v)) return v;
-  return null;
+  const date = dmy ? `${dmy[3]}-${dmy[2].padStart(2, "0")}-${dmy[1].padStart(2, "0")}` : v;
+  return isIsoDate(date) ? date : null;
 }
 
 function addDays(date: string | null, days: number): string | null {

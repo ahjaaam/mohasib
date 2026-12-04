@@ -26,6 +26,9 @@ export async function POST(request: Request) {
   if (error.message === "accounting_reversal_forbidden") {
     return Response.json({ error: "Accès insuffisant." }, { status: 403 });
   }
+  if (error.message === "bank_receipt_reversal_requires_reconciliation") {
+    return Response.json({ error: "Cet encaissement a des règlements rapprochés. Faites vérifier les affectations par votre comptable avant de corriger l’écriture." }, { status: 409 });
+  }
   return Response.json({ error: error.message === "period_locked"
     ? "La période d’extourne est verrouillée."
     : "L’écriture ne peut pas être extournée à cette date ou a déjà été corrigée." }, { status: 409 });

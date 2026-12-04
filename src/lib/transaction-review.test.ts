@@ -1,7 +1,19 @@
 import { describe, expect, it } from "vitest";
-import { prorateVatEvidence, readExplicitVatEvidence, validateReviewChoice } from "./transaction-review";
+import { defaultTransactionReview, prorateVatEvidence, readExplicitVatEvidence, validateReviewChoice } from "./transaction-review";
 
 describe("transaction review controls", () => {
+  it("lets an expense be confirmed without a tax decision or invented deduction", () => {
+    const review = defaultTransactionReview({ type: "expense", vat_status: "pending_evidence" });
+    expect(review.vatStatus).toBe("not_applicable");
+    expect(validateReviewChoice({ transactionType: "expense", vatStatus: review.vatStatus, reason: review.reviewReason })).toBeNull();
+  });
+
+  it("preserves existing reviewed tax decisions and reasons", () => {
+    expect(defaultTransactionReview({ type: "expense", vat_status: "eligible" }).vatStatus).toBe("eligible");
+    expect(defaultTransactionReview({ type: "expense", vat_status: "rejected", review_reason: "Justificatif rejeté" }))
+      .toEqual({ vatStatus: "rejected", reviewReason: "Justificatif rejeté" });
+    expect(defaultTransactionReview({ type: "income", vat_status: "eligible" }).vatStatus).toBe("not_applicable");
+  });
   it("rejects VAT evidence with missing explicit fields instead of assuming 20%", () => {
     expect(readExplicitVatEvidence({ amount: 120, amount_ht: 100 })).toBeNull();
     expect(readExplicitVatEvidence({ amount: 120, tva_rate: 20 })).toBeNull();

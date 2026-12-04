@@ -1,0 +1,152 @@
+.output,
+.chat :global(.chat-mention-editor),
+.chat textarea[id$="-assistant-prompt"],
+.chat textarea[id="mohasib-chat-input"] {
+  font-family: var(--font-jakarta), -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+  font-optical-sizing: auto;
+  letter-spacing: normal;
+}
+
+.splitConversation {
+  --chat-column-width: calc(theme('screens.sm') - var(--border-width));
+  min-width: var(--chat-column-width);
+}
+
+.splitConversationBody {
+  width: min(100%, theme('screens.md'));
+  margin-inline: auto;
+}
+
+.splitConversationStandardWidth {
+  width: var(--chat-column-width);
+  margin-inline: auto;
+}
+
+.historyNewButton {
+  border: var(--border-width) solid transparent;
+  border-radius: var(--radius-button);
+}
+
+.historyNewButton,
+.historyNewButton:is(:hover, :active) {
+  background-color: transparent;
+  background-image: none;
+  color: var(--color-text-primary);
+}
+
+.historyNewButton[aria-current="true"] {
+  background-color: var(--action-background);
+  border-color: color-mix(in srgb, var(--color-text-primary) 20%, transparent);
+}
+
+.floatingGreeting {
+  width: fit-content;
+  color: var(--color-floating-chat-greeting-start);
+}
+
+@supports (background-clip: text) {
+  .floatingGreeting {
+    background-image: linear-gradient(
+      100deg,
+      var(--color-floating-chat-greeting-start),
+      var(--color-floating-chat-greeting-middle),
+      var(--color-floating-chat-greeting-end)
+    );
+    background-clip: text;
+    color: transparent;
+  }
+}
+
+.floatingQuickAction {
+  background-color: var(--color-floating-chat-quick-action);
+  border-color: var(--color-border);
+  color: var(--color-workspace-accent);
+}
+
+.floatingQuickAction:enabled:hover {
+  background-color: color-mix(in srgb, var(--color-floating-chat-quick-action) 94%, var(--color-workspace-accent));
+}
+
+.floatingUserMessage {
+  background-color: var(--color-floating-chat-user-message);
+  color: var(--color-on-workspace-navigation);
+}
+
+.floatingUserMessage > .output {
+  color: inherit;
+}
+
+.floatingConversationViewport {
+  --floating-composer-bottom-gap: var(--spacing-6);
+  clip-path: inset(0 0 var(--floating-composer-bottom-gap));
+}
+
+.floatingConversationFooter {
+  padding-block-end: var(--floating-composer-bottom-gap);
+}
+
+.floatingComposer > section {
+  --assistant-box-bg: var(--color-floating-chat-composer);
+  --assistant-box-border-color: color-mix(in srgb, var(--color-floating-chat-send) 36%, var(--assistant-box-bg));
+  --assistant-box-shadow:
+    0 0 var(--spacing-2) color-mix(in srgb, var(--color-floating-chat-send) 24%, transparent),
+    0 0 var(--spacing-10) var(--spacing-2) color-mix(in srgb, var(--color-floating-chat-send) 28%, transparent);
+}
+
+.floatingComposer[data-in-conversation] > section {
+  --assistant-box-shadow: none;
+}
+
+.floatingComposer [data-composer-tools] button:not([aria-pressed="true"]) {
+  color: var(--color-text-secondary);
+}
+
+.floatingComposer [data-composer-tools] button:not([aria-pressed="true"]):enabled:hover {
+  color: var(--color-text-primary);
+}
+
+.floatingComposer > section button[type="submit"] {
+  background-color: var(--color-floating-chat-send);
+  border-color: transparent;
+  color: var(--color-button-on-primary);
+}
+
+.floatingComposer > section button[type="submit"]:enabled:hover {
+  background-color: color-mix(in srgb, var(--color-floating-chat-send) 90%, black);
+}
+
+.chat :global(.chat-mention-editor),
+.chat textarea[id$="-assistant-prompt"],
+.chat textarea[id="mohasib-chat-input"] {
+  font-size: 14px;
+  font-weight: 400;
+  line-height: 1.5;
+  letter-spacing: normal;
+}
+
+.historyActions {
+  display: flex;
+  align-items: center;
+  flex-shrink: 0;
+  gap: var(--spacing-0-5, 0.125rem);
+  opacity: 0;
+  pointer-events: none;
+}
+
+.historyRow:hover .historyActions,
+.historyRow:focus-within .historyActions,
+.historyRow[data-menu-open] .historyActions {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.historyRow:focus-within {
+  background-color: var(--action-background);
+}
+
+@media (hover: none) {
+  .historyActions {
+    opacity: 1;
+    pointer-events: auto;
+  }
+}

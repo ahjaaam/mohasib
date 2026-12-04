@@ -2,6 +2,8 @@ export type AgentClient = {
   id: string;
   name: string;
   email?: string | null;
+  billing_email?: string | null;
+  invoice_payment_delay?: string | null;
 };
 
 export type ClientMatch =
@@ -14,7 +16,7 @@ export function normalizeClientName(value: string) {
     .normalize("NFD")
     .replace(/[\u0300-\u036f]/g, "")
     .toLocaleLowerCase("fr")
-    .replace(/[^a-z0-9]+/g, " ")
+    .replace(/[^\p{L}\p{N}]+/gu, " ")
     .trim();
 }
 
@@ -58,6 +60,8 @@ export function calculateAgentInvoiceAmounts(
     total: Math.round(total * 100) / 100,
   };
 }
+
+export const INVOICE_PAYMENT_TERMS = ["Immédiat", "15 jours", "30 jours", "45 jours", "60 jours"];
 
 const PAYMENT_DELAY_DAYS: Record<string, number> = {
   "immédiat": 0,

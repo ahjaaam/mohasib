@@ -7,6 +7,7 @@ export type PricingConfiguration = {
   accountingUsers: number;
   connectedClientUsers: number;
   ocrDocuments: number;
+  /** Legacy stored quotes may contain this field; it no longer affects pricing. */
   payrollEmployees: number;
   aiSpaces: number;
 };
@@ -85,7 +86,7 @@ export function normalizePricingConfiguration(input: unknown): PricingConfigurat
     accountingUsers: Math.max(1, quantity(value.accountingUsers, defaults.accountingUsers)),
     connectedClientUsers: quantity(value.connectedClientUsers, defaults.connectedClientUsers),
     ocrDocuments: quantity(value.ocrDocuments, defaults.ocrDocuments),
-    payrollEmployees: quantity(value.payrollEmployees, defaults.payrollEmployees),
+    payrollEmployees: 0,
     aiSpaces: Math.min(PRICING_RULES.includedAiSpaces, quantity(value.aiSpaces, defaults.aiSpaces)),
   };
 }
@@ -97,7 +98,6 @@ export function calculatePricing(configuration: PricingConfiguration): PricingRe
   const accountingUsers = normalized.accountingUsers;
   const connectedClientUsers = normalized.connectedClientUsers;
   const ocrDocuments = normalized.ocrDocuments;
-  const payrollEmployees = normalized.payrollEmployees;
   const aiSpaces = normalized.aiSpaces;
 
   const isCabinet = normalized.audience === "cabinet";
@@ -118,8 +118,8 @@ export function calculatePricing(configuration: PricingConfiguration): PricingRe
       : 0);
   const additionalOcrBlocks = Math.ceil(Math.max(0, ocrDocuments - includedOcr) / PRICING_RULES.ocrPerBlock);
   const ocr = additionalOcrBlocks * PRICING_RULES.ocrBlockPrice;
-  const billablePayrollEmployees = Math.max(0, payrollEmployees - PRICING_RULES.includedPayrollEmployees);
-  const payroll = billablePayrollEmployees * PRICING_RULES.additionalPayrollEmployee;
+  const billablePayrollEmployees = 0;
+  const payroll = 0;
   const monthlyTotal = base + additionalDossiers + users + ocr + payroll;
   const annualBeforeDiscount = monthlyTotal * 12;
   const annualSavings = Math.round(annualBeforeDiscount * PRICING_RULES.annualDiscountRate);
@@ -151,15 +151,17 @@ export function pricingEntitlements(configuration: PricingConfiguration) {
       ? Math.max(PRICING_RULES.cabinetIncludedDossiers, normalized.managedDossiers)
       : 0,
     usersLimit: Math.max(1, normalized.accountingUsers + (normalized.audience === "cabinet" ? normalized.connectedClientUsers : 0)),
-    employeeLimit: Math.max(PRICING_RULES.includedPayrollEmployees, normalized.payrollEmployees),
+    employeeLimit: 0,
   };
 }
 
 export function pricingPlanLabel(plan: string | null | undefined) {
+  if (plan === "essentiel") return "Essentiel";
+  if (plan === "business") return "Business";
   if (plan === "entreprise") return "Entreprise";
   if (plan === "cabinet") return "Cabinet";
   if (plan === "free") return "Mohasib Gratuit";
   if (plan === "trial") return "Essai gratuit";
-  if (plan === "custom") return "Ancien tarif sur mesure";
+  if (plan === "custom") return "Sur mesure";
   return plan ? `Ancien · ${plan}` : "Non configuré";
 }

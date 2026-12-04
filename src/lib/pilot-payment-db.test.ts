@@ -1,8 +1,11 @@
 import { readFile } from "node:fs/promises";
 import { PGlite } from "@electric-sql/pglite";
 import { expect, it } from "vitest";
+import { bookAvoirClient, bookSalesInvoice } from "./accounting-engine";
+import { addFinancialDays, businessDate } from "./finance/period";
+import { calculateStatements, type StatementSnapshot } from "./finance/statements";
 
-it("caps cash allocation after credits, preserves the excess and makes retries replay-safe", async () => {
+it("posts issued invoices, cash and bank settlements without overstating revenue or counting payments twice", async () => {
   const db = new PGlite();
   try {
     await db.exec(`
@@ -16,7 +19,17 @@ it("caps cash allocation after credits, preserves the excess and makes retries r
       create function member_has_permission(text, text, uuid, uuid)
         returns boolean language sql stable as 'select auth.uid() = $3';
       create type invoice_status as enum ('draft','sent','paid','overdue','partiellement_payee','cancelled');
-      create table companies(id uuid primary key, user_id uuid, created_at timestamptz);
+      create table companies(id uuid primary key, user_id uuid, created_at timestamptz, accounting_settings jsonb,
+        raison_sociale text, is_suspended boolean, pilot_go_live_date date);
+      create table dossiers(id uuid primary key, fiduciaire_user_id uuid, accounting_settings jsonb);
+      create table bulletins_paie(id uuid, company_id uuid, dossier_id uuid);
+      create table accounting_booking_batches(company_id uuid,dossier_id uuid,source_type text,source_id uuid,
+        unique nulls not distinct(company_id,dossier_id,source_type,source_id));
+      create table ecritures_comptables(
+        id int generated always as identity primary key, company_id uuid,dossier_id uuid,numero_piece text,
+        date_ecriture date,journal text,compte text,compte_label text,debit numeric(15,2),credit numeric(15,2),
+        libelle text,source_type text,source_id uuid,is_validated boolean
+      );
       create table accounting_periods(mois int, annee int, is_locked bool, is_unlocked bool, company_id uuid, dossier_id uuid);
       create table audit_logs(user_id uuid, company_id uuid, dossier_id uuid, action text, entity_type text, entity_id uuid, new_values jsonb);
       create function assert_financial_period_open(uuid,uuid,date) returns void language plpgsql as 'begin return; end';
@@ -25,12 +38,13 @@ it("caps cash allocation after credits, preserves the excess and makes retries r
         id uuid primary key, user_id uuid not null, dossier_id uuid, client_id uuid, currency text,
         issue_date date, invoice_type text, status invoice_status, total numeric,
         linked_invoice_id uuid, montant_recu numeric, montant_paye numeric, reste_a_payer numeric,
-        payment_method text, payment_reference text, paiements jsonb
+        payment_method text, payment_reference text, paiements jsonb, invoice_number text, updated_at timestamptz
       );
       create table transactions(
         id uuid primary key, user_id uuid, dossier_id uuid, type text, amount numeric, date date,
         bank_reference text, reference text, description text, bank_line_id uuid, payment_method text,
-        workflow_status text, currency text
+        workflow_status text, currency text, invoice_id uuid, vat_status text, counterpart_account text,
+        posted_by uuid, posted_at timestamptz, review_reason text
       );
       create table receipts(id uuid primary key, user_id uuid, dossier_id uuid, ocr_data jsonb);
       create table invoice_payments(
@@ -48,6 +62,14 @@ it("caps cash allocation after credits, preserves the excess and makes retries r
     for (const migration of ["152_credit_aware_customer_payments", "153_idempotent_payment_allocations", "160_record_customer_refunds"]) {
       await db.exec(await readFile(`supabase/migrations/${migration}.sql`, "utf8"));
     }
+    const issuance = await readFile("supabase/migrations/105_invoice_accounting_lifecycle.sql", "utf8");
+    await db.exec(issuance.split("-- Finalized invoices")[0]);
+    const creditNoteIssuance = await readFile("supabase/migrations/108_transactional_credit_notes_supplier_payments.sql", "utf8");
+    await db.exec(creditNoteIssuance.split("create or replace function public.enforce_credit_note_accounting_lifecycle")[0]);
+    for (const migration of [
+      "156_exact_journal_balancing", "161_pilot_ledger_reversals", "175_workspace_pcge", "177_workspace_financial_statements",
+      "178_align_financial_reporting_and_issuance", "179_bank_customer_receipt_posting",
+    ]) await db.exec(await readFile(`supabase/migrations/${migration}.sql`, "utf8"));
     await db.exec(`
       create trigger payment_evidence before update on invoices
         for each row execute function require_invoice_payment_evidence();
@@ -129,6 +151,192 @@ it("caps cash allocation after credits, preserves the excess and makes retries r
     });
     expect((await db.query("select sum(montant)::text as total from invoice_payments where invoice_id=$1", [competingInvoice])).rows)
       .toEqual([{ total: "80.00" }]);
+    const today = businessDate();
+    const yearStart = `${today.slice(0, 4)}-01-01`;
+    const priorMonthEnd = addFinancialDays(`${today.slice(0, 7)}-01`, -1);
+    const issueDate = priorMonthEnd < yearStart ? today : priorMonthEnd;
+    const sale = id(31);
+    await db.query(`insert into invoices(id,user_id,client_id,currency,issue_date,invoice_type,status,total,invoice_number,updated_at)
+      values($1,$2,$3,'MAD',$4,'facture','draft',1200,'AUDIT-1','2026-01-01T00:00:00Z')`, [sale, owner, client, issueDate]);
+    const postingDb = { rpc: async (name: string, args: Record<string, unknown>) => {
+      expect(name).toBe("finalize_invoice_revision");
+      await db.query("select finalize_invoice_revision($1,$2,$3,$4,$5,$6)",
+        [args.p_company_id, args.p_dossier_id, args.p_source_type, args.p_source_id, JSON.stringify(args.p_entries), args.p_revision]);
+      return { error: null };
+    } };
+    const issue = (revision: string) => bookSalesInvoice(postingDb, {
+      id: sale, invoice_number: "AUDIT-1", issue_date: issueDate, subtotal: 1000, total: 1200, tax_amount: 200,
+      items: [{ description: "Prestation", amount: 1000, tva_rate: 20 }],
+    }, company, null, { salesAccount: "7131" }, { finalizeDraftInvoice: true, invoiceRevision: revision });
+    await expect(issue("2025-12-31T00:00:00Z")).rejects.toThrow("invoice_revision_changed");
+    expect((await db.query("select count(*)::int as count from ecritures_comptables")).rows[0]).toEqual({ count: 0 });
+    await issue("2026-01-01T00:00:00Z");
+
+    const cash = (request: string, amount: number) => db.query(
+      "select record_customer_collection($1,$2,$3,$4,'Espèces',null,null) as result", [request, sale, amount, today],
+    );
+    await cash(id(32), 400);
+    await cash(id(32), 400);
+    const saleCredit = id(34);
+    await db.query(`insert into invoices(id,user_id,client_id,currency,issue_date,invoice_type,status,total,invoice_number,updated_at,linked_invoice_id)
+      values($1,$2,$3,'MAD',$4,'avoir_client','draft',120,'AUDIT-AV-1','2026-01-01T00:00:00Z',$5)`, [saleCredit, owner, client, today, sale]);
+    await bookAvoirClient(postingDb, {
+      id: saleCredit, invoice_number: "AUDIT-AV-1", issue_date: today, subtotal: 100, total: 120, tax_amount: 20,
+      items: [{ description: "Avoir sur prestation", amount: 100, tva_rate: 20 }],
+    }, company, null, { salesAccount: "7131" }, {
+      finalizeDraftCreditNote: true, invoiceRevision: "2026-01-01T00:00:00Z",
+    });
+    await cash(id(33), 690);
+    expect((await db.query("select status from invoices where id=$1", [sale])).rows).toEqual([{ status: "paid" }]);
+    expect((await db.query(`select compte, sum(debit)::text debit, sum(credit)::text credit, count(*)::int lines
+      from ecritures_comptables group by compte order by compte`)).rows).toEqual([
+      { compte: "3421", debit: "1200.00", credit: "1200.00", lines: 4 },
+      { compte: "4421", debit: "0.00", credit: "10.00", lines: 1 },
+      { compte: "4455", debit: "20.00", credit: "200.00", lines: 2 },
+      { compte: "5161", debit: "1090.00", credit: "0.00", lines: 2 },
+      { compte: "7124", debit: "100.00", credit: "1000.00", lines: 2 },
+    ]);
+    const getPcge = async () => (await db.query<{ data: { accounts: { code: string; balance: number }[] } }>(
+      "select workspace_pcge_snapshot($1) as data", [company],
+    )).rows[0].data;
+    const getStatements = async (until = today) => (await db.query<{ data: StatementSnapshot }>(
+      "select workspace_financial_statements($1,$2,$3,'7124') as data", [company, yearStart, until],
+    )).rows[0].data;
+    expect((await getPcge()).accounts.find(row => row.code === "3421")?.balance).toBe(0);
+    const data = await getStatements();
+    const statement = calculateStatements(data.current);
+    expect(statement.net).toBe(BigInt(90000));
+    expect(statement.assets).toBe(BigInt(109000));
+    if (issueDate < today) {
+      const beforeSettlement = calculateStatements((await getStatements(issueDate)).current);
+      expect(beforeSettlement.net).toBe(BigInt(100000));
+      expect(beforeSettlement.assets).toBe(BigInt(120000));
+      expect(beforeSettlement.accounts.find(account => account.code === "3421")?.amount).toBe(BigInt(120000));
+    }
+    expect(statement.liabilities).toBe(statement.assets);
+    expect(data.evidence.map(row => row.piece)).toEqual(["AUDIT-1", "AUDIT-AV-1"]);
+    expect((await db.query(`select count(*)::int count from ecritures_comptables where source_id=$1`, [manualRequest])).rows[0])
+      .toEqual({ count: 0 });
+
+    const receipt = id(40);
+    const bankInvoices = [id(41), id(42), id(43)];
+    const invoiceTotals = [600, 250, 150];
+    const receivableAccounts = ["34211", "34212", "34213"];
+    await db.query(`update companies set accounting_settings = '{"bankAccount":"51412"}' where id=$1`, [company]);
+    for (const [index, invoiceId] of bankInvoices.entries()) {
+      const number = `BANK-${index + 1}`;
+      await db.query(`insert into invoices(id,user_id,client_id,currency,issue_date,invoice_type,status,total,invoice_number,updated_at)
+        values($1,$2,$3,'MAD',$4,'facture','draft',$5,$6,'2026-01-01T00:00:00Z')`,
+      [invoiceId, owner, client, issueDate, invoiceTotals[index], number]);
+      await bookSalesInvoice(postingDb, {
+        id: invoiceId, invoice_number: number, issue_date: issueDate, total: invoiceTotals[index],
+        subtotal: invoiceTotals[index], tax_amount: 0,
+        items: [{ description: "Prestation", amount: invoiceTotals[index], tva_rate: 0 }],
+      }, company, null, { clientAccount: receivableAccounts[index] }, {
+        finalizeDraftInvoice: true, invoiceRevision: "2026-01-01T00:00:00Z",
+      });
+    }
+    const beforeBank = calculateStatements((await getStatements()).current);
+    await db.query(`insert into transactions(id,user_id,type,amount,date,workflow_status,currency,counterpart_account,description)
+      values ($1,$2,'income',1000,$3,'reviewed','MAD','7124','Virement groupé')`, [receipt, owner, today]);
+    const bankPosting = async (preview: boolean, expected?: unknown) =>
+      (await db.query<{ result: { entries: { compte: string; debit: number; credit: number }[]; suspense: number; replayed?: boolean } }>(
+        "select post_bank_receipt($1,$2,null,'7124',$3,$4) as result",
+        [receipt, company, preview, expected ? JSON.stringify(expected) : null],
+      )).rows[0].result;
+    const bankMatch = (request: string, allocations: { document_id: string; amount: number }[]) => db.query(
+      "select confirm_payment_allocations($1,$2::jsonb,'manual',$3)",
+      [receipt, JSON.stringify(allocations.map(allocation => ({ ...allocation, document_type: "client_invoice" }))), request],
+    );
+    const stalePreview = await bankPosting(true);
+    await db.exec("grant usage on schema public to authenticated; grant select, update on transactions to authenticated; grant insert on ecritures_comptables to authenticated");
+    await db.exec("set role authenticated");
+    await expect(db.query("update transactions set workflow_status='posted' where id=$1", [receipt]))
+      .rejects.toThrow("bank_receipt_posting_required");
+    await expect(db.query("insert into ecritures_comptables(source_type,source_id) values ('bank',$1)", [receipt]))
+      .rejects.toThrow("bank_receipt_posting_required");
+    await db.exec("reset role");
+    await bankMatch(id(44), bankInvoices.slice(0, 2).map((document_id, index) => ({ document_id, amount: invoiceTotals[index] })));
+    await expect(bankPosting(false, stalePreview.entries)).rejects.toThrow("bank_receipt_preview_changed");
+    expect((await db.query("select workflow_status from transactions where id=$1", [receipt])).rows).toEqual([{ workflow_status: "reviewed" }]);
+    expect((await db.query("select count(*)::int as count from ecritures_comptables where source_id=$1", [receipt])).rows).toEqual([{ count: 0 }]);
+    const receiptPreview = await bankPosting(true);
+    expect(receiptPreview.suspense).toBe(150);
+    expect(receiptPreview.entries).toEqual(expect.arrayContaining([
+      expect.objectContaining({ compte: "51412", debit: 1000, credit: 0 }),
+      expect.objectContaining({ compte: "34211", debit: 0, credit: 600 }),
+      expect.objectContaining({ compte: "34212", debit: 0, credit: 250 }),
+      expect.objectContaining({ compte: "4497", debit: 0, credit: 150 }),
+    ]));
+    await db.exec("set role authenticated");
+    expect(await bankPosting(false, receiptPreview.entries)).toMatchObject({ replayed: false });
+    expect(await bankPosting(false, receiptPreview.entries)).toMatchObject({ replayed: true });
+    await db.exec("reset role");
+    const afterBank = calculateStatements((await getStatements()).current);
+    expect(afterBank.net).toBe(beforeBank.net);
+    expect(afterBank.assets).toBe(afterBank.liabilities);
+    expect((await getPcge()).accounts.find(row => row.code === "4497")?.balance).toBe(-150);
+
+    const manualBankCollection = id(45);
+    await db.query("select record_customer_collection($1,$2,150,$3,'Virement','REF-150',null)", [manualBankCollection, bankInvoices[2], today]);
+    const potentialMatches = (await db.query<{ candidates: { id: string }[] }>(
+      "select link_bank_receipt_payment($1) as candidates", [receipt],
+    )).rows[0].candidates;
+    expect(potentialMatches).toEqual([expect.objectContaining({ invoice_number: "BANK-3", amount: 150 })]);
+    const linkedPayment = potentialMatches[0].id;
+    const link = () => db.query("select link_bank_receipt_payment($1,$2) as result", [receipt, linkedPayment]);
+    expect((await link()).rows).toEqual([{ result: { id: linkedPayment, amount: 150, replayed: false } }]);
+    expect((await link()).rows).toEqual([{ result: { id: linkedPayment, replayed: true } }]);
+    await expect(db.query("update invoice_payments set transaction_id=null where id=$1", [linkedPayment]))
+      .rejects.toThrow("bank_receipt_allocation_immutable");
+    await expect(db.query(`insert into accounting_reversals(id,company_id,original_type,original_id,correction_date,reason,actor_id)
+      values ($1,$2,'bank',$3,$4,'Correction',$5)`, [id(46), company, receipt, today, owner]))
+      .rejects.toThrow("bank_receipt_reversal_requires_reconciliation");
+    expect((await db.query("select sum(montant)::text as amount, count(*)::int as count from invoice_payments where invoice_id=$1",
+      [bankInvoices[2]])).rows).toEqual([{ amount: "150.00", count: 1 }]);
+    expect((await db.query(`select compte, sum(debit)::text as debit, sum(credit)::text as credit
+      from ecritures_comptables where source_id in ($1,$2) group by compte order by compte`, [receipt, linkedPayment])).rows).toEqual([
+      { compte: "34211", debit: "0.00", credit: "600.00" },
+      { compte: "34212", debit: "0.00", credit: "250.00" },
+      { compte: "34213", debit: "0.00", credit: "150.00" },
+      { compte: "4497", debit: "150.00", credit: "150.00" },
+      { compte: "51412", debit: "1000.00", credit: "0.00" },
+    ]);
+    expect((await getPcge()).accounts.find(row => row.code === "4497")?.balance).toBe(0);
+    const afterLink = calculateStatements((await getStatements()).current);
+    expect(afterLink.net).toBe(beforeBank.net);
+    expect(afterLink.assets).toBe(afterLink.liabilities);
+
+    const mixedReceipt = id(47);
+    const mixedInvoice = id(48);
+    await db.query(`insert into invoices(id,user_id,client_id,currency,issue_date,invoice_type,status,total,invoice_number,updated_at)
+      values($1,$2,$3,'MAD',$4,'facture','draft',100,'BANK-MIXED','2026-01-01T00:00:00Z')`, [mixedInvoice, owner, client, issueDate]);
+    await bookSalesInvoice(postingDb, {
+      id: mixedInvoice, invoice_number: "BANK-MIXED", issue_date: issueDate, total: 100,
+      subtotal: 100, tax_amount: 0, items: [{ description: "Prestation", amount: 100, tva_rate: 0 }],
+    }, company, null, null, { finalizeDraftInvoice: true, invoiceRevision: "2026-01-01T00:00:00Z" });
+    await db.query(`insert into transactions(id,user_id,type,amount,date,workflow_status,currency,counterpart_account)
+      values ($1,$2,'income',110,$3,'reviewed','MAD','7124')`, [mixedReceipt, owner, today]);
+    await db.query("select confirm_payment_allocations($1,$2::jsonb,'manual',$3)", [mixedReceipt, JSON.stringify([
+      { document_type: "client_invoice", document_id: mixedInvoice, amount: 100 },
+    ]), id(49)]);
+    const mixedPreview = (await db.query<{ result: { entries: { compte: string }[] } }>(
+      "select post_bank_receipt($1,$2,null,'4497',true) as result", [mixedReceipt, company],
+    )).rows[0].result.entries;
+    const classifiedPreview = mixedPreview.map(line => line.compte === "4497" ? { ...line, compte: "7124" } : line);
+    const postMixed = () => db.query("select post_bank_receipt($1,$2,null,'7124',false,$3)", [mixedReceipt, company, JSON.stringify(classifiedPreview)]);
+    await expect(postMixed()).rejects.toThrow("bank_receipt_preview_changed");
+    await db.query("update transactions set review_reason='Justificatif C-10 : prestation distincte' where id=$1", [mixedReceipt]);
+    await postMixed();
+    expect((await db.query("select credit::text from ecritures_comptables where source_id=$1 and compte='7124'", [mixedReceipt])).rows)
+      .toEqual([{ credit: "10.00" }]);
+
+    await db.query("update companies set pilot_go_live_date = $1::date + 1 where id=$2", [today, company]);
+    expect((await getPcge()).accounts).toEqual([]);
+    const outsideCoverage = await getStatements();
+    expect(outsideCoverage.current.partialHistory).toBe(true);
+    expect(outsideCoverage.current.accounts).toEqual([]);
+    expect(outsideCoverage.evidence).toEqual([]);
   } finally {
     await db.close();
   }

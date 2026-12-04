@@ -4,7 +4,6 @@ import { useState, useEffect } from "react";
 import { useRouter, useParams } from "next/navigation";
 import { createClient } from "@/lib/supabase/client";
 import toast from "react-hot-toast";
-import { isMissingDatabaseColumn } from "@/lib/schema-compatibility";
 import { Save, Loader2, ChevronLeft, Mail, Copy, Send } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import BackIconLink from "@/components/BackIconLink";
@@ -27,9 +26,6 @@ interface FormData {
   cnss: string;
   regime_tva: string;
   taux_tva_defaut: string;
-  tva_tax_point: string;
-  payroll_amo_regime: string;
-  payroll_tfp_exempt: string;
   date_debut_exercice: string;
   capital_social: string;
   contact_nom: string;
@@ -69,8 +65,8 @@ export default function EditDossierForm({ embedded = false }: { embedded?: boole
   const [inboxEmail, setInboxEmail] = useState<string | null>(null);
   const [form, setForm] = useState<FormData>({
     raison_sociale: "", forme_juridique: "SARL", ice: "", if_fiscal: "", rc: "", cnss: "",
-    regime_tva: "mensuel", taux_tva_defaut: "20", tva_tax_point: "cash",
-    payroll_amo_regime: "standard", payroll_tfp_exempt: "false", date_debut_exercice: "",
+    regime_tva: "mensuel", taux_tva_defaut: "20",
+    date_debut_exercice: "",
     capital_social: "0", contact_nom: "", contact_email: "", contact_phone: "",
     statut: "actif",
   });
@@ -92,9 +88,6 @@ export default function EditDossierForm({ embedded = false }: { embedded?: boole
           cnss: data.cnss ?? "",
           regime_tva: data.regime_tva ?? "mensuel",
           taux_tva_defaut: String(data.taux_tva_defaut ?? "20"),
-          tva_tax_point: data.tva_tax_point ?? "cash",
-          payroll_amo_regime: data.payroll_amo_regime ?? "standard",
-          payroll_tfp_exempt: String(data.payroll_tfp_exempt === true),
           date_debut_exercice: data.date_debut_exercice ?? "",
           capital_social: String(data.capital_social ?? "0"),
           contact_nom: data.contact_nom ?? "",
@@ -119,9 +112,6 @@ export default function EditDossierForm({ embedded = false }: { embedded?: boole
       cnss: form.cnss || null,
       regime_tva: form.regime_tva,
       taux_tva_defaut: parseFloat(form.taux_tva_defaut) || 20,
-      tva_tax_point: form.tva_tax_point,
-      payroll_amo_regime: form.payroll_amo_regime,
-      payroll_tfp_exempt: form.payroll_tfp_exempt === "true",
       date_debut_exercice: form.date_debut_exercice || null,
       capital_social: parseFloat(form.capital_social) || 0,
       contact_nom: form.contact_nom || null,
@@ -129,14 +119,7 @@ export default function EditDossierForm({ embedded = false }: { embedded?: boole
       contact_phone: form.contact_phone || null,
       statut: form.statut,
     };
-    let result = await supabase.from("dossiers").update(payload).eq("id", id);
-    const missingMigration104 = ["tva_tax_point", "payroll_amo_regime", "payroll_tfp_exempt"]
-      .some((column) => isMissingDatabaseColumn(result.error, "dossiers", column));
-    if (missingMigration104 && form.tva_tax_point === "cash" && form.payroll_amo_regime === "standard" && form.payroll_tfp_exempt === "false") {
-      const legacyPayload = Object.fromEntries(Object.entries(payload).filter(([key]) =>
-        !["tva_tax_point", "payroll_amo_regime", "payroll_tfp_exempt"].includes(key)));
-      result = await supabase.from("dossiers").update(legacyPayload).eq("id", id);
-    }
+    const result = await supabase.from("dossiers").update(payload).eq("id", id);
     const { error } = result;
     setSaving(false);
     if (error) { toast.error(error.message); return; }
@@ -148,7 +131,7 @@ export default function EditDossierForm({ embedded = false }: { embedded?: boole
   if (loading) {
     return (
       <div className="flex items-center justify-center h-40">
-        <Loader2 size={20} className="animate-spin text-[#C8924A]" />
+        <Loader2 size={20} className="animate-spin text-gold" />
       </div>
     );
   }
@@ -199,7 +182,7 @@ export default function EditDossierForm({ embedded = false }: { embedded?: boole
                     className={`flex-1 py-2 rounded-lg text-[12.5px] font-medium border transition-all ${
                       form.regime_tva === r.value
                         ? "bg-[#0D1526] text-white border-[#0D1526]"
-                        : "bg-white text-[#6B7280] border-[rgba(0,0,0,0.12)] hover:border-[#C8924A]"
+                        : "bg-white text-[#6B7280] border-[rgba(0,0,0,0.12)] hover:border-gold"
                     }`}>
                     {r.label}
                   </button>
@@ -216,27 +199,7 @@ export default function EditDossierForm({ embedded = false }: { embedded?: boole
                 <option value="0">0%</option>
               </select>
             </div>
-            <div>
-              <label className="block text-[12px] font-medium text-[#374151] mb-1">Fait générateur TVA</label>
-              <select className="input" value={form.tva_tax_point} onChange={e => set("tva_tax_point", e.target.value)}>
-                <option value="cash">Encaissement (défaut légal)</option>
-                <option value="debit">Débit (option exercée)</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[12px] font-medium text-[#374151] mb-1">Régime AMO employeur</label>
-              <select className="input" value={form.payroll_amo_regime} onChange={e => set("payroll_amo_regime", e.target.value)}>
-                <option value="standard">Standard</option>
-                <option value="solidarity_only">Solidarité 1,85 %</option>
-              </select>
-            </div>
-            <div>
-              <label className="block text-[12px] font-medium text-[#374151] mb-1">Taxe de formation professionnelle</label>
-              <select className="input" value={form.payroll_tfp_exempt} onChange={e => set("payroll_tfp_exempt", e.target.value)}>
-                <option value="false">Assujetti</option>
-                <option value="true">Exonéré (justificatif requis)</option>
-              </select>
-            </div>
+            <p className="text-muted-foreground">La politique TVA est définie au niveau de la société, en attente de validation comptable.</p>
             <Field label="Date début d'exercice" value={form.date_debut_exercice} onChange={v => set("date_debut_exercice", v)} type="date" />
             <div>
               <label className="block text-[12px] font-medium text-[#374151] mb-1">Capital social (MAD)</label>
@@ -300,7 +263,7 @@ export default function EditDossierForm({ embedded = false }: { embedded?: boole
                 className={`px-4 py-2 rounded-lg text-[12.5px] font-medium border capitalize transition-all ${
                   form.statut === s
                     ? s === "actif" ? "bg-[#059669] text-white border-[#059669]" : "bg-[#DC2626] text-white border-[#DC2626]"
-                    : "bg-white text-[#6B7280] border-[rgba(0,0,0,0.12)] hover:border-[#C8924A]"
+                    : "bg-white text-[#6B7280] border-[rgba(0,0,0,0.12)] hover:border-gold"
                 }`}>
                 {s === "actif" ? "Actif" : "Inactif"}
               </button>
