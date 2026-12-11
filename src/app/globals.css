@@ -13,6 +13,10 @@
 @tailwind components;
 @tailwind utilities;
 
+/* Apply the rendered light theme to the browser before the provider hydrates. */
+html:has(> body > [data-astryx-theme][data-theme="light"]) {
+  color-scheme: light;
+}
 
 :root {
   --font-jakarta: 'Plus Jakarta Sans', sans-serif;

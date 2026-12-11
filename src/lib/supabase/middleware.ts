@@ -1,7 +1,7 @@
 import { createServerClient } from "@supabase/ssr";
 import { NextResponse, type NextRequest } from "next/server";
 import { needsSocialOnboarding } from "@/lib/social-auth";
-import { ROUTES } from "@/lib/routes";
+import { MARKETING_ROUTES, ROUTES } from "@/lib/routes";
 
 function hostFromUrl(value: string | undefined, fallback: string) {
   try {
@@ -22,16 +22,6 @@ const invoicingHost = hostFromUrl(
 );
 const bareMarketingHost = marketingHost.replace(/^www\./, "");
 const marketingHosts = new Set([marketingHost, bareMarketingHost, `www.${bareMarketingHost}`]);
-
-const marketingRoutes = [
-  "/",
-  "/tarifs",
-  "/automatisations",
-  "/workflows",
-  "/cgu",
-  "/confidentialite",
-  "/en-attente",
-];
 
 const retiredMarketingRoutes = [
   "/a-propos",
@@ -64,7 +54,7 @@ const sharedPublicRoutes = [
   "/hors-ligne",
 ];
 
-function matchesRoute(path: string, routes: string[]) {
+function matchesRoute(path: string, routes: readonly string[]) {
   return routes.some((route) => path === route || path.startsWith(`${route}/`));
 }
 
@@ -77,7 +67,7 @@ export async function updateSession(request: NextRequest) {
   const isMarketingHost = marketingHosts.has(host);
   const isAuthPage = path.startsWith("/auth");
   const isApiRoute = path.startsWith("/api");
-  const isMarketingRoute = matchesRoute(path, marketingRoutes);
+  const isMarketingRoute = matchesRoute(path, MARKETING_ROUTES);
   const isAppPublicRoute = matchesRoute(path, appPublicRoutes);
   const isSharedPublicRoute = matchesRoute(path, sharedPublicRoutes);
   const isPublic = isMarketingRoute || isAppPublicRoute || isSharedPublicRoute;

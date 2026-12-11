@@ -1,5 +1,25 @@
 import { expect, test } from "@playwright/test";
 
+test("public site stays light and preserves a saved dark preference", async ({ page }) => {
+  await page.emulateMedia({ colorScheme: "dark" });
+  await page.addInitScript(() => localStorage.setItem("mohasib-theme", "dark"));
+
+  await page.goto("/");
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  await expect(page.locator("html")).toHaveCSS("color-scheme", "light");
+
+  await page.getByRole("link", { name: "Confidentialité", exact: true }).click();
+  await expect(page).toHaveURL(/\/confidentialite$/);
+  await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+
+  for (const path of ["/cgu", "/auth/login", "/auth/signup"]) {
+    await page.goto(path);
+    await expect(page.locator("html")).toHaveAttribute("data-theme", "light");
+  }
+
+  expect(await page.evaluate(() => localStorage.getItem("mohasib-theme"))).toBe("dark");
+});
+
 test("public pages and authentication entry points render", async ({ page }) => {
   await page.goto("/");
   await expect(page).toHaveTitle(/Mohasib/i);

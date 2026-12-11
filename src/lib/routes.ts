@@ -80,3 +80,13 @@ export const LEGACY_ROUTES = {
   EXPORT: "/export-fiduciaire",
   RECEIPTS: "/receipts",
 } as const;
+
+export const MARKETING_ROUTES = [
+  ROUTES.HOME,
+  ROUTES.TARIFS,
+  LEGACY_ROUTES.AUTOMATISATIONS,
+  LEGACY_ROUTES.WORKFLOWS,
+  ROUTES.CGU,
+  ROUTES.CONFIDENTIALITE,
+  "/en-attente",
+] as const;

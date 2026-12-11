@@ -1,15 +1,12 @@
 "use client";
 
 import { Moon } from "lucide-react";
-import { useThemeMode } from "@/lib/theme-mode";
+import { setThemeMode, useThemeMode } from "@/lib/theme-mode";
 
 export default function ThemeToggle() {
   const dark = useThemeMode() === "dark";
   function toggle() {
-    const theme = dark ? "light" : "dark";
-    document.documentElement.dataset.theme = theme;
-    try { localStorage.setItem("mohasib-theme", theme); } catch { /* Storage is optional. */ }
-    window.dispatchEvent(new Event("mohasib:theme"));
+    setThemeMode(dark ? "light" : "dark");
   }
   return <button type="button" onClick={toggle} aria-label="Mode sombre" role="switch" aria-checked={dark} className="sidebar-account-action mt-1.5 flex min-h-11 w-full items-center gap-2.5 px-2 py-2 text-left text-[12.5px] text-[#303644] transition-colors hover:bg-[#F4F3ED] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-gold">
     <span className="flex h-7 w-7 items-center justify-center border border-[#E5E5E0] bg-[#FAFAF7] text-[#777E8B]"><Moon size={13} /></span>
