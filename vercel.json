@@ -15,10 +15,6 @@
     {
       "path": "/api/cron/recurring-invoices",
       "schedule": "15 7 * * *"
-    },
-    {
-      "path": "/api/cron/sync-manza",
-      "schedule": "*/30 * * * *"
     }
   ]
 }
