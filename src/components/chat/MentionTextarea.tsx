@@ -223,6 +223,11 @@ export default function MentionTextarea({
     });
   }
 
+  function handleResultClick(event: React.MouseEvent<HTMLButtonElement>) {
+    const result = results[Number(event.currentTarget.value)];
+    if (result) choose(result);
+  }
+
   function syncEditor() {
     const editor = localRef.current;
     if (!editor) return;
@@ -348,11 +353,12 @@ export default function MentionTextarea({
                     <button
                       key={`${result.kind}-${result.id}`}
                       type="button"
+                      value={resultIndex}
                       role="option"
                       aria-selected={resultIndex === activeIndex}
                       onMouseDown={(event) => event.preventDefault()}
                       onMouseEnter={() => setActiveIndex(resultIndex)}
-                      onClick={() => choose(result)}
+                      onClick={handleResultClick}
                       className={`chat-mention-option flex w-full items-start px-2.5 py-1.5 text-left transition-colors ${resultIndex === activeIndex ? "bg-[#EEEEEB]" : "hover:bg-[#F4F4F1]"}`}
                     >
                       <span className="flex min-w-0 items-center gap-1.5 leading-4">
