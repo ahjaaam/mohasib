@@ -14,9 +14,7 @@ test("public pages and authentication entry points render", async ({ page }) => 
   await expect(page.getByRole("textbox", { name: "Mot de passe", exact: true })).toBeVisible();
 
   await page.goto("/auth/signup");
-  await expect(page.getByRole("button", { name: /^TPME/i })).toBeVisible();
-  await expect(page.getByRole("button", { name: /^Cabinet comptable/i })).toBeVisible();
-  await page.getByRole("button", { name: /^TPME/i }).click();
+  await expect(page.getByRole("heading", { name: "Faisons connaissance" })).toBeVisible();
   await expect(page.getByRole("textbox", { name: /e-?mail/i })).toBeVisible();
 
   await page.goto("/facturation");
@@ -27,18 +25,15 @@ test("public pages and authentication entry points render", async ({ page }) => 
   await expect(page.getByRole("link", { name: "Se connecter" })).toBeVisible();
 });
 
-test("solutions navigation leads to the six automations section", async ({ page }) => {
+test("homepage service actions open Mohasib's WhatsApp contact", async ({ page }) => {
   await page.goto("/");
-  const solutionsLink = page.locator(".public-navbar a[href='/#six-automatisations']:visible").first();
-  if (await solutionsLink.count() === 0) {
-    await page.getByRole("button", { name: "Ouvrir le menu" }).click();
-  }
-  await expect(solutionsLink).toBeVisible();
-
-  await solutionsLink.click();
-  await expect(page).toHaveURL(/\/#six-automatisations$/);
-  await expect(page.locator("#six-automatisations")).toBeInViewport();
-  await expect(page.locator("#six-automatisations")).toContainText(/Six flux réunis/i);
+  const appointment = page.getByRole("link", { name: "Prendre un RDV" });
+  const companyFormation = page.getByRole("link", { name: "Créer mon entreprise" });
+  await expect(appointment).toBeVisible();
+  await expect(companyFormation).toBeVisible();
+  await expect(appointment).toHaveAttribute("href", /^https:\/\/wa\.me\/\d+\?text=.+/);
+  await expect(companyFormation).toHaveAttribute("href", /^https:\/\/wa\.me\/\d+\?text=.+/);
+  expect(await appointment.getAttribute("href")).not.toBe(await companyFormation.getAttribute("href"));
 });
 
 test("health endpoint reports a ready release", async ({ request }) => {

@@ -5,6 +5,7 @@ import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import PublicNavbar from "@/components/PublicNavbar";
 import { HomeFooter } from "@/components/PublicFooter";
+import { whatsappUrl } from "@/lib/public-urls";
 
 const heroButtonClassName = "!min-h-11 !px-4 !text-sm focus-visible:!outline-marketing-on-ink sm:!min-h-12 sm:!px-5 sm:!text-base";
 
@@ -38,14 +39,14 @@ export default function HomePageClient() {
               </Text>
               <HStack gap={2} wrap="wrap" className="home-workspace-actions">
                 <Button
-                  href="#"
+                  href={whatsappUrl("Bonjour, je souhaite prendre rendez-vous avec Mohasib.")}
                   label="Prendre un RDV"
                   variant="primary"
                   size="lg"
                   className={heroButtonClassName}
                 />
                 <Button
-                  href="#"
+                  href={whatsappUrl("Bonjour, je souhaite être accompagné pour créer mon entreprise.")}
                   label="Créer mon entreprise"
                   variant="secondary"
                   size="lg"

@@ -8,6 +8,13 @@ const config = [
   ...nextVitals,
   ...nextTypescript,
   {
+    files: ["src/themes/mohasib/mohasib.d.ts"],
+    rules: {
+      // Astryx generates this reference to the theme variant declarations.
+      "@typescript-eslint/triple-slash-reference": "off",
+    },
+  },
+  {
     files: ["next.config.js"],
     rules: {
       "@typescript-eslint/no-require-imports": "off",
