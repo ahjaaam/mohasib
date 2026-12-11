@@ -14,7 +14,6 @@ import frenchMessages from "@astryxdesign/core/locales/fr-FR.generated.js";
 import { TextInput } from "@astryxdesign/core/TextInput";
 import IntegrationCard, { IntegrationStatus } from "@/components/IntegrationCard";
 import ManzaIntegration from "@/components/ManzaIntegration";
-import YouCanIntegration from "@/components/YouCanIntegration";
 import GoogleDriveIcon from "@/components/GoogleDriveIcon";
 import { GmailLogo, OutlookLogo } from "@/components/IntegrationLogos";
 import { ROUTES } from "../../../lib/routes";
@@ -65,8 +64,6 @@ function OAuthFeedback() {
     if (googleBusiness === "failed") toast.error("Connexion à Google Business Profile échouée. Réessayez.");
     if (googleBusiness === "unavailable") toast.error("Google Business Profile est en attente d’activation.");
     if (googleBusiness === "already-connected") toast.error("Déconnectez d’abord le compte Google actuel.");
-    if (success === "youcan") toast.success("Boutique YouCan connectée. L’import des commandes va démarrer.");
-    if (error === "youcan_failed") toast.error("YouCan n’a pas pu être connecté. Vérifiez les autorisations puis réessayez.");
     if (success === "gmail") toast.success("Gmail connecté pour la réception des documents");
     if (success === "gmail_send") toast.success("Gmail connecté pour l’envoi des emails");
     if (success === "outlook") toast.success("Outlook connecté pour la réception des documents");
@@ -115,7 +112,6 @@ export default function IntegrationsTab({ company, dossierId, showGoogleBusiness
       { id: "drive", keywords: "Google Drive stockage sauvegarde archives documents", content: <GoogleDriveCard /> },
       { id: "calendar", keywords: "Google Agenda Calendar calendrier événements échéances", content: <GoogleCalendarDeadlines /> },
     ] : []),
-    { id: "youcan", keywords: "YouCan commerce boutique commandes ventes", content: <YouCanIntegration dossierId={dossierId} /> },
     { id: "manza", keywords: "Manza Zazu paiements règlements factures", content: <ManzaIntegration dossierId={dossierId} /> },
     ...(!dossierId && showGoogleBusiness ? [
       { id: "business", keywords: "Google Business Profile établissement fiche avis", content: <GoogleBusinessIntegration /> },

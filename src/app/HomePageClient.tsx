@@ -5,13 +5,6 @@ import { HStack, VStack } from "@astryxdesign/core/Layout";
 import { Heading, Text } from "@astryxdesign/core/Text";
 import PublicNavbar from "@/components/PublicNavbar";
 import { HomeFooter } from "@/components/PublicFooter";
-import { appUrl } from "@/lib/public-urls";
-
-const heroLines = [
-  "Créez vos factures.",
-  "Suivez vos paiements.",
-  "Préparez votre comptabilité.",
-];
 
 const heroButtonClassName = "!min-h-11 !px-4 !text-sm focus-visible:!outline-marketing-on-ink sm:!min-h-12 sm:!px-5 sm:!text-base";
 
@@ -38,24 +31,22 @@ export default function HomePageClient() {
                 textWrap="pretty"
                 className="!text-3xl !leading-tight !tracking-tight text-marketing-on-ink sm:!text-4xl xl:!text-5xl"
               >
-                {heroLines.map((line) => (
-                  <Text key={line} type="inherit" color="inherit" display="block" className="!text-marketing-muted">
-                    {line}
-                  </Text>
-                ))}
-                Tout commence avec Mohasib.
+                Le comptable en ligne qui vous simplifie vraiment la vie
               </Heading>
+              <Text as="p" type="body" color="inherit" className="!text-marketing-muted sm:!text-lg">
+                Création d&apos;entreprise, comptabilité et solutions technologiques. Des services pensés pour les entrepreneurs, les entreprises et les cabinets comptables.
+              </Text>
               <HStack gap={2} wrap="wrap" className="home-workspace-actions">
                 <Button
-                  href={appUrl("/inscription")}
-                  label="Créer mon compte"
+                  href="#"
+                  label="Prendre un RDV"
                   variant="primary"
                   size="lg"
                   className={heroButtonClassName}
                 />
                 <Button
-                  href="/demo"
-                  label="Réserver une démo"
+                  href="#"
+                  label="Créer mon entreprise"
                   variant="secondary"
                   size="lg"
                   className={heroButtonClassName}

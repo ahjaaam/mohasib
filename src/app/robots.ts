@@ -8,8 +8,6 @@ export default function robots(): MetadataRoute.Robots {
         userAgent: "*",
         allow: [
           "/",
-          "/ressources",
-          "/ressources/",
           "/cgu",
           "/confidentialite",
         ],
@@ -18,8 +16,6 @@ export default function robots(): MetadataRoute.Robots {
           "/admin/",
           "/api/",
           "/auth/",
-          "/ressources/outils",
-          "/ressources/outils/",
           "/tableau-de-bord",
           "/parametres",
           "/journal-audit",

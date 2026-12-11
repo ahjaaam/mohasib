@@ -1,5 +1,7 @@
 # Discours investisseurs — Mohasib
 
+> Discours archivé. Il présente l’ancien positionnement centré sur le logiciel. Pour toute nouvelle présentation aux investisseurs, suivre la [stratégie de Mohasib](docs/STRATEGY.md) et vérifier quelles prestations sont disponibles et quelles preuves commerciales peuvent être présentées.
+
 **Durée visée : 30 à 35 minutes**, en parlant calmement, en laissant les diapositives respirer et en prenant le temps de montrer le produit. Les indications entre crochets sont des repères, pas des phrases à lire.
 
 ## 1. Ouverture — 2 min

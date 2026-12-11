@@ -2,7 +2,6 @@ export const ROUTES = {
   HOME: "/",
   TARIFS: "/tarifs",
   SOLUTIONS: "/#six-automatisations",
-  RESSOURCES: "/ressources",
   CGU: "/cgu",
   CONFIDENTIALITE: "/confidentialite",
   CONNEXION: "/connexion",

@@ -1,6 +1,10 @@
 # Mohasib — محاسب
 
-**AI-powered accounting SaaS for Moroccan SMEs**
+**Technology-enabled business services for Morocco**
+
+Mohasib helps future entrepreneurs start a business, helps small and medium businesses run it, and helps accounting firms scale their practice. Its software supports service delivery through financial workflows, AI, and automation. Mohasib’s operating model combines these tools with human expertise and partners.
+
+See [the project strategy](docs/STRATEGY.md) for the three commercial propositions, current capabilities, and proposed services. The technical sections below describe the software in this repository.
 
 Built with Next.js 16, Supabase, Tailwind CSS, and the Anthropic SDK.
 
@@ -151,7 +155,7 @@ draft → sent → paid
 
 ---
 
-## Features
+## Software features
 
 - **Dashboard** — KPI cards, revenue trend chart, revenue vs expenses bar chart
 - **Invoices** — Create, list, view invoices; Moroccan TVA (20% default); status management

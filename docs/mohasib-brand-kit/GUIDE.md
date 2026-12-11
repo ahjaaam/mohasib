@@ -4,9 +4,9 @@ Working edition · 5 November 2026. Existing values are extracted from the curre
 
 ## Brand foundation
 
-**Positioning, synthesized from the website:** financial administration for Moroccan businesses and accounting firms, bringing invoices, payments, documents, and accounting preparation together with an AI assistant.
+**Company positioning:** Mohasib provides technology-enabled business services in Morocco under three propositions: Start your business, Run your business, and Scale your practice. Use the [project strategy](../STRATEGY.md) for brand messaging and service claims.
 
-**Proposed internal brand promise:** Your business finances, clear and connected.
+**Product messaging reference:** The November 2026 kit focuses on financial administration and the AI-assisted workspace. Its proposed line, “Your business finances, clear and connected,” applies to that experience.
 
 **Existing French product language:** “Que souhaitez-vous faire aujourd’hui ?”, “Assistant Mohasib”, “Créer une facture”, “Vérifier les impayés”.
 

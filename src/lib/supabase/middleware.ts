@@ -26,19 +26,22 @@ const marketingHosts = new Set([marketingHost, bareMarketingHost, `www.${bareMar
 const marketingRoutes = [
   "/",
   "/tarifs",
-  "/demo",
-  "/solutions",
   "/automatisations",
   "/workflows",
-  "/ressources",
-  "/nouveautes",
-  "/integrations",
-  "/a-propos",
-  "/blog",
   "/cgu",
   "/confidentialite",
   "/en-attente",
+];
+
+const retiredMarketingRoutes = [
+  "/a-propos",
+  "/blog",
+  "/demo",
+  "/integrations",
   "/liste-attente",
+  "/nouveautes",
+  "/ressources",
+  "/solutions",
 ];
 
 const appPublicRoutes = [
@@ -78,6 +81,11 @@ export async function updateSession(request: NextRequest) {
   const isAppPublicRoute = matchesRoute(path, appPublicRoutes);
   const isSharedPublicRoute = matchesRoute(path, sharedPublicRoutes);
   const isPublic = isMarketingRoute || isAppPublicRoute || isSharedPublicRoute;
+
+  // Old public URLs should return 404 instead of entering the app's login flow.
+  if (matchesRoute(path, retiredMarketingRoutes)) {
+    return new NextResponse(null, { status: 404 });
+  }
 
   // Keep the pricing page source available while public pricing is paused.
   if (matchesRoute(path, [ROUTES.TARIFS])) {

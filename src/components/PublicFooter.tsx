@@ -14,8 +14,6 @@ const homeColumns = [
   { title: "Produit", links: [
     { label: "Créer un compte", href: appUrl("/inscription") },
     { label: "Se connecter", href: appUrl("/connexion") },
-    { label: "Intégrations", href: "/integrations" },
-    { label: "Nouveautés", href: "/nouveautes" },
   ] },
   { title: "Mohasib", links: [
     { label: "Nous contacter", href: whatsappUrl() },
@@ -29,14 +27,7 @@ const columns = [
     { label: "Assistant Mohasib", href: appUrl("/assistant-mohasib"), external: true },
     { label: "Facturation gratuite", href: invoicingUrl(), external: true },
     { label: "Espace comptable", href: appUrl("/comptable-pro"), external: true },
-    { label: "Intégrations", href: "/integrations" },
-    { label: "Voir une démo", href: "/demo" },
     { label: "Créer un compte", href: appUrl("/inscription"), external: true },
-  ] },
-  { title: "Ressources", links: [
-    { label: "Documents", href: "/ressources/documents" },
-    { label: "Guides", href: "/ressources/guides" },
-    { label: "Nouveautés", href: "/nouveautes" },
   ] },
   { title: "Mohasib", links: [
     { label: "Découvrir Mohasib", href: "/" },

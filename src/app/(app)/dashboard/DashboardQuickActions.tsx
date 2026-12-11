@@ -2,7 +2,6 @@
 
 import Image from "next/image";
 import { ChartNoAxesColumnIncreasing, FilePlus2, ReceiptText } from "lucide-react";
-import { SOLUTION_ARTWORK } from "@/lib/solution-artwork";
 import styles from "./DashboardQuickActions.module.css";
 
 export const QUICK_PROMPTS = [
@@ -10,21 +9,21 @@ export const QUICK_PROMPTS = [
     label: "Créer une facture",
     icon: FilePlus2,
     description: "Préparez une facture pour un client.",
-    artwork: SOLUTION_ARTWORK["/solutions/facturation"],
+    artwork: "/images/invoicing.svg",
     prompt: "Aide-moi à créer une nouvelle facture pour un client.",
   },
   {
     label: "Analyser mon activité",
     icon: ChartNoAxesColumnIncreasing,
     description: "Résumez vos chiffres et les points à surveiller.",
-    artwork: SOLUTION_ARTWORK["/solutions/rapports-analyses"],
+    artwork: "/images/reports-chart.svg",
     prompt: "Analyse mon activité récente et résume les points importants, les anomalies et les actions prioritaires.",
   },
   {
     label: "Vérifier les impayés",
     icon: ReceiptText,
     description: "Identifiez les factures à relancer.",
-    artwork: SOLUTION_ARTWORK["/solutions/paiements-echeances"],
+    artwork: "/images/payments-calendar.svg",
     prompt: "Analyse mes factures impayées et indique-moi lesquelles je dois relancer en priorité.",
   },
 ];

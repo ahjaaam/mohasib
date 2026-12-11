@@ -1,7 +1,7 @@
 // Adapted from the Astryx table-grouped page and ListBasicList block.
 "use client";
 
-import { BookOpen, CalendarDays, CreditCard, FileScan, HardDrive, Mail, Repeat, ShoppingBag } from "lucide-react";
+import { BookOpen, CalendarDays, CreditCard, FileScan, HardDrive, Mail, Repeat } from "lucide-react";
 import { Icon } from "@astryxdesign/core/Icon";
 import { List, ListItem } from "@astryxdesign/core/List";
 import { VStack } from "@astryxdesign/core/Layout";
@@ -62,13 +62,6 @@ export default function AutomatisationsPage() {
       description: "Une fois Google Agenda connecté, les changements apportés à vos événements dans Mohasib sont synchronisés.",
       icon: CalendarDays,
       href: `${integrations}#integration-calendar`,
-      visible: canManageIntegrations,
-    },
-    {
-      title: "Synchronisation des commandes YouCan",
-      description: "Connectez votre boutique pour importer les commandes et actualiser leurs statuts dans Mohasib.",
-      icon: ShoppingBag,
-      href: `${integrations}#integration-youcan`,
       visible: canManageIntegrations,
     },
     {

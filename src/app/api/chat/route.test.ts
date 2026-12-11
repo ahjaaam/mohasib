@@ -2,14 +2,14 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import { NextRequest } from "next/server";
 
 const mocks = vi.hoisted(() => ({
-  manzaScope:vi.fn(),manzaCreate:vi.fn(),manzaAct:vi.fn(),youCanScope:vi.fn(),readYouCan:vi.fn(),createClient: vi.fn(), createAdminClient: vi.fn(), can: vi.fn(), stream: vi.fn(), generateTitle: vi.fn(), receivables: vi.fn(), prepareCorrection: vi.fn(), findClients: vi.fn(), createClientRecord: vi.fn(), updateClientRecord: vi.fn(), loadContext: vi.fn(), rememberContext: vi.fn(), reuseInvoiceDetails: vi.fn(), createIssuedInvoice: vi.fn(), resumeInvoiceCreation: vi.fn(), prepareWorkflow: vi.fn(),
+  manzaScope:vi.fn(),manzaCreate:vi.fn(),manzaAct:vi.fn(),createClient: vi.fn(), createAdminClient: vi.fn(), can: vi.fn(), stream: vi.fn(), generateTitle: vi.fn(), receivables: vi.fn(), prepareCorrection: vi.fn(), findClients: vi.fn(), createClientRecord: vi.fn(), updateClientRecord: vi.fn(), loadContext: vi.fn(), rememberContext: vi.fn(), reuseInvoiceDetails: vi.fn(), createIssuedInvoice: vi.fn(), resumeInvoiceCreation: vi.fn(), prepareWorkflow: vi.fn(),
 }));
 vi.mock("@/lib/chat-business-tools", async () => import("../../../lib/chat-business-tools"));
 vi.mock("@/lib/chat-business.server", async () => import("../../../lib/chat-business.server"));
 vi.mock("@/lib/manza.server", () => ({ manzaScope:mocks.manzaScope,createManzaInvoiceLink:mocks.manzaCreate,actOnManzaInvoice:mocks.manzaAct }));
-vi.mock("@/lib/youcan.server", () => ({ youCanScope:mocks.youCanScope,readYouCan:mocks.readYouCan }));
 vi.mock("@/lib/ai-chat-telemetry.server", async () => import("../../../lib/ai-chat-telemetry.server"));
 vi.mock("@/lib/chat-progress", async () => import("../../../lib/chat-progress"));
+vi.mock("@/lib/chat-record-references", async () => import("../../../lib/chat-record-references"));
 vi.mock("server-only", () => ({}));
 vi.mock("@anthropic-ai/sdk", () => ({ default: class { messages = { stream: mocks.stream, create: mocks.generateTitle }; } }));
 vi.mock("@/lib/supabase/server", () => ({ createClient: mocks.createClient }));
@@ -155,14 +155,6 @@ describe("business assistant financial tool execution", () => {
     mocks.manzaCreate.mockResolvedValue({url:"https://ma.manza.dev/payment-link/test",state:"active",mode:"sandbox",amount:100});
     expect(await runTool()).toMatchObject({link:{state:"active",mode:"sandbox"}});expect(mocks.manzaCreate).toHaveBeenCalledWith(expect.objectContaining({actorId:"actor"}),"invoice");
     mocks.manzaScope.mockResolvedValue({actorId:"other",ownerId:"owner",companyId:"company"});mocks.manzaCreate.mockClear();invocations=[];expect(await runTool()).toMatchObject({statut:"forbidden"});expect(mocks.manzaCreate).not.toHaveBeenCalled();
-  });
-  it("reads YouCan with the authenticated business scope and provider-specific definitions", async () => {
-    requestedTool="get_youcan_sales";toolInput={period:"custom",date_from:"2026-10-01",date_to:"2026-10-31"};
-    mocks.youCanScope.mockResolvedValue({actorId:"actor",ownerId:"owner",companyId:"company",dossierId:null,key:"company:business"});
-    mocks.readYouCan.mockResolvedValue({statut:"ok",history_complete:false,definition:"Statuts YouCan, pas des encaissements bancaires",totals:[{currency:"MAD",ordered_total:1200}]});
-    const result=await runTool();expect(result).toMatchObject({history_complete:false,totals:[{ordered_total:1200}]});expect(mocks.readYouCan).toHaveBeenCalledWith(expect.objectContaining({companyId:"company"}),toolInput,true);
-    mocks.youCanScope.mockResolvedValue({actorId:"another",ownerId:"owner",companyId:"company"});mocks.readYouCan.mockClear();
-    invocations=[];expect(await runTool()).toMatchObject({statut:"forbidden"});expect(mocks.readYouCan).not.toHaveBeenCalled();
   });
   it("records every provider call of a multi-step request and its actual token cost", async () => {
     mocks.stream.mockImplementation(request => {

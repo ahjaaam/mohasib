@@ -1,5 +1,7 @@
 # Mohasib Marketing Design System
 
+Use the [project strategy](docs/STRATEGY.md) for positioning and customer promises. The guidance below describes the visual system and the existing product marketing layout. Show software as evidence where it supports the service outcome, and use verified service details to explain how Mohasib delivers it.
+
 Adapted for Mohasib from the Mastercard reference in
 [`VoltAgent/awesome-design-md`](https://github.com/VoltAgent/awesome-design-md/tree/main/design-md/mastercard).
 The reference is used as design guidance, not as brand imitation. Mohasib’s logo,
@@ -10,7 +12,7 @@ gold accent, product imagery, copy, and interaction patterns remain its own.
 - Warm, premium, editorial, and trustworthy.
 - Use cream surfaces instead of sterile white for marketing pages.
 - Let whitespace create hierarchy; avoid dense decoration around major messages.
-- Product UI is the primary visual proof.
+- Use product UI to demonstrate software-supported workflows.
 
 ## Core colors
 
@@ -52,8 +54,7 @@ gold accent, product imagery, copy, and interaction patterns remain its own.
 - Use gold as an accent, never as a large filled marketing button.
 - Alternate canvas cream and lifted cream between major sections.
 - Feature imagery and product frames should use restrained `8px` corners.
-- Present the execution center as one continuous five-stage accounting pipeline,
-  not as a carousel of disconnected feature cards.
+- Keep the existing execution center’s five stages together when showing the accounting workflow.
 - Touch targets must be at least `44px` high.
 
 ## Guardrails

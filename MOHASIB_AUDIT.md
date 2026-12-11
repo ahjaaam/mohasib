@@ -2,6 +2,8 @@
 
 **Audit date:** 20 November 2026 · **Committed reference:** d9fa690 (6 October 2026) · **Product assessed:** on-disk working tree, including non-ignored untracked source and excluding pending deletions. At inspection, Git reported 221 modified tracked paths, 127 deleted tracked paths and 339 untracked paths. A deployment built from HEAD can differ materially. File references are repo-relative. Runtime, external service and policy claims beyond the checks below are marked **UNVERIFIED**.
 
+The launch and commercial assessments below reflect the product assessed in November. Use the [project strategy](docs/STRATEGY.md) for current positioning, priorities, and the newer repository baseline.
+
 ## 1. Executive Summary
 
 **Alpha, 4/10 for commercial launch.** Mohasib combines French-language invoicing, purchase-document collection and assisted bookkeeping for Moroccan very small businesses and SMEs, with a separate cabinet workspace for client files. The application compiles and contains real workflows for invoices, uploaded purchases, bank statement review and accountant exports. The path from a fresh database to a usable signed-in product is broken. The working tree is also far ahead of the committed baseline. An invite-only invoicing pilot is the closest credible offer after the release, accounting, and privacy blockers below. Evidence: src/app/(app)/layout.tsx, src/app/facturation/layout.tsx, src/app/comptable-pro/layout.tsx, src/app/api/accounting/book/route.ts, supabase/migrations/006_payroll.sql, .github/workflows/ci.yml.

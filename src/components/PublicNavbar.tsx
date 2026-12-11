@@ -1,17 +1,12 @@
 "use client";
 
-import Link from "next/link";
 import { useEffect, useId, useRef, useState } from "react";
 import { Menu, X } from "lucide-react";
 import SidebarLogo from "@/components/SidebarLogo";
-import SolutionsMenu from "@/components/SolutionsMenu";
 import { appUrl } from "@/lib/public-urls";
-import { businessServiceSolutions } from "@/lib/business-services";
-import { solutions, assistantSolution, solutionPath } from "@/lib/solutions";
 import styles from "./PublicNavbar.module.css";
 
 export default function PublicNavbar({ reserveSpace = true, variant = "default" }: { reserveSpace?: boolean; variant?: "default" | "minimal" | "home" } = {}) {
-  const isHome = variant === "home";
   const [open, setOpen] = useState(false);
   const menuId = useId();
   const header = useRef<HTMLElement>(null);
@@ -51,13 +46,6 @@ export default function PublicNavbar({ reserveSpace = true, variant = "default" 
         <div id={menuId} className={`${styles.menuPanel} ${open ? styles.menuOpen : ""}`} onClick={(event) => {
           if ((event.target as Element).closest("a")) setOpen(false);
         }}>
-          {!isHome && (
-            <nav className={styles.navigation} aria-label="Navigation principale">
-              <SolutionsMenu links={[...solutions, assistantSolution, ...businessServiceSolutions].map(({ slug, label, short }) => ({ href: solutionPath(slug), label, short }))} />
-              <Link href="/integrations">Intégrations</Link>
-            </nav>
-          )}
-          {!isHome && <Link href="/demo" className={`${styles.login} ${styles.demoLink}`}>Voir une démo</Link>}
           <div className={styles.actions}>
             <a href={appUrl("/connexion")} className={styles.login}>Se connecter</a>
             <a href={appUrl("/inscription")} className={styles.login}>S’inscrire</a>

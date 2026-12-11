@@ -24,7 +24,7 @@
   color: #374151;
 }
 .description { margin: 28px 0 24px; max-width: 300px; color: #596170; font-size: 12px; line-height: 1.9; }
-.columns { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 28px; }
+.columns { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
 .group h2 { margin: 0 0 24px; color: #171d2b; font-size: 13px; font-weight: 500; line-height: 1.6; }
 .group ul { margin: 0; padding: 0; list-style: none; }
 .group li + li { margin-top: 4px; }

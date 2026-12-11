@@ -7,7 +7,6 @@ const RUNNING: Record<string, string> = {
   search_archive: "Recherche dans les archives…", get_transaction: "Vérification du mouvement et de ses liens…",
   update_archive_document: "Mise à jour du document…", update_transaction_metadata: "Mise à jour du mouvement…", prepare_business_export: "Préparation de l’export…",
   create_manza_payment_link: "Préparation du lien de paiement Manza…", get_manza_payment_status: "Vérification du paiement Manza…",
-  get_youcan_sales: "Calcul des ventes YouCan…", list_youcan_orders: "Recherche des commandes YouCan…",
   find_clients: "Recherche du client…", list_invoices: "Recherche de la facture…", list_transactions: "Recherche des mouvements…",
   get_customer_receivables: "Calcul des soldes clients…", get_financial_summary: "Calcul des montants de la période…", get_financial_records: "Vérification des justificatifs…", get_company_profile: "Consultation des informations de l’entreprise…",
   create_client: "Enregistrement du client…", update_client: "Mise à jour du client…", create_invoice: "Création et émission de la facture…", create_invoice_draft: "Préparation de l’aperçu de facture…", resume_invoice_creation: "Vérification de la création précédente…",
@@ -44,7 +43,7 @@ export function toolOutcome(tool: string, result: any): ToolOutcome {
     const verb = status === "client_created" ? "enregistré" : status === "client_updated" ? "mis à jour" : "retrouvé";
     return { state: "completed", label: `Client ${verb}`, summary: `Client ${inline(result.client.name)} ${verb}.` };
   }
-  if (["youcan_not_connected", "client_details_required", "client_not_found", "existing_client_conflict", "ambiguous_client", "correction_details_required", "correction_clarification_required", "invoice_creation_incomplete"].includes(status)) return { state: "needs_input", label: "Précisions nécessaires", detail: safeDetail(result.message) };
+  if (["client_details_required", "client_not_found", "existing_client_conflict", "ambiguous_client", "correction_details_required", "correction_clarification_required", "invoice_creation_incomplete"].includes(status)) return { state: "needs_input", label: "Précisions nécessaires", detail: safeDetail(result.message) };
   return { state: "completed", label: tool === "get_financial_summary" ? "Calcul terminé" : tool === "get_customer_receivables" ? "Soldes calculés" : "Consultation terminée" };
 }
 export function turnNotice(code: TurnNoticeCode, outcomes: ToolOutcome[] = []): TurnNotice {

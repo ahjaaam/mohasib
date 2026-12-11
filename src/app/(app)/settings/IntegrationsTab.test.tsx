@@ -3,7 +3,6 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 vi.mock("next/navigation", () => ({ useSearchParams: () => new URLSearchParams() }));
 vi.mock("@/components/ManzaIntegration", async () => import("../../../components/ManzaIntegration"));
-vi.mock("@/components/YouCanIntegration", async () => import("../../../components/YouCanIntegration"));
 vi.mock("@/components/IntegrationCard", async () => import("../../../components/IntegrationCard"));
 vi.mock("@/components/WorkspaceFormDrawer", async () => import("../../../components/WorkspaceFormDrawer"));
 vi.mock("@/components/GoogleDriveIcon", () => ({ default: () => null }));
@@ -11,7 +10,6 @@ vi.mock("@/components/IntegrationLogos", () => ({
   GmailLogo: () => null,
   ManzaLogo: () => null,
   OutlookLogo: () => null,
-  YouCanLogo: () => null,
 }));
 import IntegrationsTab from "./IntegrationsTab";
 beforeEach(() => vi.stubGlobal("React", React));

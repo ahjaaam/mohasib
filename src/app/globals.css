@@ -1921,6 +1921,7 @@ input[type="search"]::-ms-reveal {
 
 /* Shared action variants follow the two import buttons on Achats. */
 .home-workspace-actions {
+  --radius-control: var(--radius-full);
   --color-button-secondary: var(--color-button-on-primary);
   --color-button-secondary-hover: color-mix(in srgb, var(--color-button-secondary) 8%, transparent);
 }

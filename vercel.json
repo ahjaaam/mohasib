@@ -13,10 +13,6 @@
       "schedule": "30 7 * * *"
     },
     {
-      "path": "/api/cron/sync-youcan",
-      "schedule": "*/30 * * * *"
-    },
-    {
       "path": "/api/cron/recurring-invoices",
       "schedule": "15 7 * * *"
     },

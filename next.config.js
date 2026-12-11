@@ -64,8 +64,6 @@ const nextConfig = {
   },
   async redirects() {
     return [
-      { source: "/blog", destination: "/nouveautes", permanent: true },
-      { source: "/ressources/blog", destination: "/nouveautes", permanent: true },
       { source: "/invoices/new", destination: "/factures?newInvoice=1", permanent: false },
       { source: "/factures/nouvelle", destination: "/factures?newInvoice=1", permanent: false },
       { source: "/invoices/devis/new", destination: "/devis/nouveau", permanent: false },

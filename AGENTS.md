@@ -8,6 +8,12 @@ This block is written and re-added by `next dev` — verify at `node_modules/nex
 
 <!-- END:nextjs-agent-rules -->
 
+## Mohasib strategy
+
+Read [the project strategy](docs/STRATEGY.md) before proposing or implementing work on every Mohasib task. It governs product, design, engineering, brand, and commercial decisions and supersedes earlier SaaS-only positioning. Apply it alongside the technical and design rules below.
+
+Prioritize paid customer validation, service delivery, and recurring revenue. Reuse existing capabilities, preserve working features, and automate proven workflows progressively. Distinguish implemented software, verified service delivery, and proposed offers in any claims you make. If a requested or proposed decision conflicts with the strategy, explain the conflict and ask the user for clarification before proceeding with that decision.
+
 <!-- ASTRYX:START -->
 Astryx v0.7.11 · 174 components
 CLI: run every command as `npx astryx <cmd>` (shown below as `astryx ...`).
