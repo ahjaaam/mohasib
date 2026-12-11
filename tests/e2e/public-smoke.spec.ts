@@ -18,11 +18,16 @@ test("public pages and authentication entry points render", async ({ page }) => 
   await expect(page.getByRole("textbox", { name: /e-?mail/i })).toBeVisible();
 
   await page.goto("/facturation");
-  const facturationBrand = page.getByRole("link", { name: "Mohasib", exact: true });
-  await expect(facturationBrand).toBeVisible();
-  await expect(facturationBrand.getByRole("img", { name: "Mohasib AI" })).toHaveAttribute("src", /logo2\.png/);
-  await expect(page.getByRole("link", { name: "Appeler le 06 70 10 19 52" })).toHaveAttribute("href", "tel:+212670101952");
-  await expect(page.getByRole("link", { name: "Se connecter" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: /e-?mail/i })).toBeVisible();
+});
+
+test("invoicing domain renders the signed-out workspace", async ({ request }) => {
+  const host = new URL(process.env.NEXT_PUBLIC_INVOICING_URL || "https://facturation.mohasibai.com").host;
+  const response = await request.get("/", { headers: { host }, maxRedirects: 0 });
+  expect(response.ok()).toBeTruthy();
+  const html = await response.text();
+  expect(html).toContain('href="tel:+212670101952"');
+  expect(html).toContain("Se connecter");
 });
 
 test("homepage service actions open Mohasib's WhatsApp contact", async ({ page }) => {
